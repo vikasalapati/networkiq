@@ -8,6 +8,8 @@ server:
 spring:
   application:
     name: networkiq-backend
+  main:
+    lazy-initialization: ${SPRING_LAZY_INIT:true}
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${PGHOST:${POSTGRES_HOST:localhost}}:${PGPORT:${POSTGRES_PORT:5432}}/${PGDATABASE:${POSTGRES_DATABASE:networkiq}}?sslmode=${PGSSLMODE:prefer}}
     username: ${SPRING_DATASOURCE_USERNAME:${PGUSER:${POSTGRES_USER:postgres}}}
@@ -16,12 +18,16 @@ spring:
     hikari:
       pool-name: NetworkIQPool
       maximum-pool-size: ${DB_POOL_SIZE:5}
-      minimum-idle: 1
-      connection-timeout: 15000
-      initialization-fail-timeout: 10000
+      minimum-idle: 0
+      connection-timeout: 10000
+      initialization-fail-timeout: -1
       idle-timeout: 300000
       max-lifetime: 600000
       keepalive-time: 120000
+  data:
+    jpa:
+      repositories:
+        bootstrap-mode: deferred
   jpa:
     open-in-view: false
     hibernate:
@@ -31,7 +37,6 @@ spring:
     properties:
       hibernate:
         format_sql: false
-        dialect: org.hibernate.dialect.PostgreSQLDialect
         jdbc:
           batch_size: 25
         order_inserts: true
@@ -57,11 +62,13 @@ security:
     secret: ${JWT_SECRET:9a4f2c8d3e7b1a5c6d8e0f1a2b3c4d5e6f7g8h9i0j1k2l3m4n5o6p7q8r9s0t1u2v3w4x5y6z}
     expiration-ms: 86400000 # 24 hours
 
-# SpringDoc OpenAPI settings
+# SpringDoc OpenAPI settings (disabled by default to speed up container startup)
 springdoc:
   api-docs:
+    enabled: ${ENABLE_SWAGGER:false}
     path: /api-docs
   swagger-ui:
+    enabled: ${ENABLE_SWAGGER:false}
     path: /swagger-ui.html
     operations-sorter: alpha
     tags-sorter: alpha
