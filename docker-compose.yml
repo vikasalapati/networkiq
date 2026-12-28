@@ -1,0 +1,85 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: networkiq-db
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: networkiq
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d networkiq"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - networkiq-net
+
+  backend:
+    build:
+      context: ./backend
+    container_name: networkiq-backend
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/networkiq
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      ML_SERVICE_URL: http://ml-service:5000/predict
+      AGENT_SERVICE_URL: http://agent-service:8000/optimize
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - networkiq-net
+
+  ml-service:
+    build:
+      context: ./ml-service
+    container_name: networkiq-ml
+    ports:
+      - "5000:5000"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/networkiq
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - networkiq-net
+
+  agent-service:
+    build:
+      context: ./agent-service
+    container_name: networkiq-agents
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/networkiq
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - networkiq-net
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: networkiq-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_URL=http://localhost:8080
+    depends_on:
+      - backend
+    networks:
+      - networkiq-net
+
+volumes:
+  postgres_data:
+
+networks:
+  networkiq-net:
+    driver: bridge

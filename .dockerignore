@@ -1,0 +1,15 @@
+# Ignore local build artifacts and node_modules
+**/node_modules
+**/target
+**/dist
+**/.venv
+**/venv
+**/env
+**/__pycache__
+**/.git
+**/.idea
+**/.vscode
+**/*.db
+**/*.log
+**/*.model
+**/*.pkl

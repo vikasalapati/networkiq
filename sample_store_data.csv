@@ -1,0 +1,10 @@
+store_name,city,latitude,longitude,capacity,sku,product_name,category,price,weight,holding_cost,stock_quantity,safety_stock
+Mumbai Retail Hub,Mumbai,19.0760,72.8777,20000,PROD001,MacBook Pro 16,Electronics,180000,2.15,12,5,25
+Mumbai Retail Hub,Mumbai,19.0760,72.8777,20000,PROD002,iPhone 15 Pro,Electronics,135000,0.187,8,8,50
+Delhi Digital Hub,Delhi,28.7041,77.1025,15000,PROD002,iPhone 15 Pro,Electronics,135000,0.187,8,12,60
+Delhi Digital Hub,Delhi,28.7041,77.1025,15000,PROD003,iPad Air,Electronics,59000,0.461,5,4,30
+Bangalore Tech Center,Bangalore,12.9716,77.5946,50000,PROD001,MacBook Pro 16,Electronics,180000,2.15,12,85,15
+Bangalore Tech Center,Bangalore,12.9716,77.5946,50000,PROD002,iPhone 15 Pro,Electronics,135000,0.187,8,130,25
+Bangalore Tech Center,Bangalore,12.9716,77.5946,50000,PROD003,iPad Air,Electronics,59000,0.461,5,95,10
+Chennai Digital Outlet,Chennai,13.0827,80.2707,12000,PROD001,MacBook Pro 16,Electronics,180000,2.15,12,6,20
+Kolkata Distribution Center,Kolkata,22.5726,88.3639,40000,PROD003,iPad Air,Electronics,59000,0.461,5,105,15
