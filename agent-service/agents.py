@@ -13,6 +13,8 @@ logger = logging.getLogger("Multi-Agent-Core")
 
 # Database URL
 DB_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/networkiq")
+if DB_URL.startswith("postgres://"):
+    DB_URL = DB_URL.replace("postgres://", "postgresql://", 1)
 
 # Helper: Haversine distance
 def calculate_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

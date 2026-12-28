@@ -61,8 +61,9 @@ public class ForecastServiceImpl implements ForecastService {
     public void triggerDemandForecast() {
         log.info("Triggering demand forecast optimization...");
         try {
-            log.info("Calling ML Service at {}", mlServiceUrl);
-            ResponseEntity<String> response = restTemplate.postForEntity(mlServiceUrl, null, String.class);
+            String targetUrl = mlServiceUrl.replace("//predict", "/predict");
+            log.info("Calling ML Service at {}", targetUrl);
+            ResponseEntity<String> response = restTemplate.postForEntity(targetUrl, null, String.class);
             log.info("ML Service response: {}", response.getBody());
         } catch (Exception e) {
             log.warn("ML microservice is unreachable ({}) - falling back to database heuristic forecast calculations", e.getMessage());

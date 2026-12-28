@@ -14,11 +14,12 @@ logger = logging.getLogger("ML-Forecaster")
 
 # DB Configuration
 DB_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/networkiq")
-MODEL_DIR = "models"
+if DB_URL.startswith("postgres://"):
+    DB_URL = DB_URL.replace("postgres://", "postgresql://", 1)
+MODEL_DIR = os.getenv("MODEL_DIR", "/tmp/models" if os.getenv("VERCEL") else "models")
 
 # Ensure models directory exists
-if not os.path.exists(MODEL_DIR):
-    os.makedirs(MODEL_DIR)
+os.makedirs(MODEL_DIR, exist_ok=True)
 
 class DemandForecastModel:
 

@@ -189,8 +189,9 @@ public class RecommendationServiceImpl implements RecommendationService {
     public void triggerMultiAgentOptimization() {
         log.info("Triggering Multi-Agent Optimization Engine...");
         try {
-            log.info("Calling Multi-Agent Service at {}", agentServiceUrl);
-            ResponseEntity<String> response = restTemplate.postForEntity(agentServiceUrl, null, String.class);
+            String targetUrl = agentServiceUrl.replace("//optimize", "/optimize");
+            log.info("Calling Multi-Agent Service at {}", targetUrl);
+            ResponseEntity<String> response = restTemplate.postForEntity(targetUrl, null, String.class);
             log.info("Multi-Agent Service response: {}", response.getBody());
         } catch (Exception e) {
             log.warn("Agent microservice is unreachable ({}) - fallback to heuristic calculation rules", e.getMessage());

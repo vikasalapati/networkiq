@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 spring:
   application:
@@ -46,3 +46,13 @@ logging:
     org.springframework.security: INFO
     org.springframework.web: INFO
     com.networkiq: DEBUG
+
+# Downstream Microservice Endpoints (Docker Compose sets ML_SERVICE_URL / AGENT_SERVICE_URL;
+# Vercel Service Bindings inject ML_SERVICE_BASE_URL / AGENT_SERVICE_BASE_URL)
+ml:
+  service:
+    url: ${ML_SERVICE_URL:${ML_SERVICE_BASE_URL:http://localhost:5000}/predict}
+
+agent:
+  service:
+    url: ${AGENT_SERVICE_URL:${AGENT_SERVICE_BASE_URL:http://localhost:8000}/optimize}
