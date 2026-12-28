@@ -1,5 +1,6 @@
 package com.networkiq.service;
 
+import com.networkiq.config.InternalServiceClientFactory;
 import com.networkiq.dto.RecommendationApprovalRequest;
 import com.networkiq.dto.RecommendationDto;
 import com.networkiq.dto.TransferDto;
@@ -11,7 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
@@ -52,10 +52,7 @@ public class RecommendationServiceImpl implements RecommendationService {
         this.userRepository = userRepository;
         this.storeRepository = storeRepository;
         this.warehouseRepository = warehouseRepository;
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(5000);
-        factory.setReadTimeout(25000);
-        this.restTemplate = new RestTemplate(factory);
+        this.restTemplate = InternalServiceClientFactory.create(5000, 25000);
     }
 
     @Override

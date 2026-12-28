@@ -1,5 +1,6 @@
 package com.networkiq.service;
 
+import com.networkiq.config.InternalServiceClientFactory;
 import com.networkiq.dto.ForecastDto;
 import com.networkiq.model.DemandForecast;
 import com.networkiq.model.Inventory;
@@ -11,7 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
@@ -38,10 +38,7 @@ public class ForecastServiceImpl implements ForecastService {
         this.forecastRepository = forecastRepository;
         this.inventoryRepository = inventoryRepository;
         this.salesRepository = salesRepository;
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(5000);
-        factory.setReadTimeout(25000);
-        this.restTemplate = new RestTemplate(factory);
+        this.restTemplate = InternalServiceClientFactory.create(5000, 25000);
     }
 
     @Override
