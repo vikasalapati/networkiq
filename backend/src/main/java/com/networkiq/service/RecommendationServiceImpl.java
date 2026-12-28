@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
@@ -29,7 +30,7 @@ public class RecommendationServiceImpl implements RecommendationService {
     private final UserRepository userRepository;
     private final StoreRepository storeRepository;
     private final WarehouseRepository warehouseRepository;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
 
     @Value("${agent.service.url:http://localhost:8000/optimize}")
     private String agentServiceUrl;
@@ -49,6 +50,10 @@ public class RecommendationServiceImpl implements RecommendationService {
         this.userRepository = userRepository;
         this.storeRepository = storeRepository;
         this.warehouseRepository = warehouseRepository;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(25000);
+        this.restTemplate = new RestTemplate(factory);
     }
 
     @Override

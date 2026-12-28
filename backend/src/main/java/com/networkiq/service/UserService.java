@@ -9,4 +9,5 @@ public interface UserService {
     LoginResponse authenticateUser(LoginRequest loginRequest);
     User registerUser(RegisterRequest registerRequest);
     void seedAdminUser();
+    void seedDefaultUsers();
 }

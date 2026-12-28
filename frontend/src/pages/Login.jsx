@@ -12,6 +12,7 @@ const Login = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+  const [slowWarning, setSlowWarning] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -20,6 +21,41 @@ const Login = () => {
     }
   }, [navigate]);
 
+  useEffect(() => {
+    if (!loading) {
+      setSlowWarning(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowWarning(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
+  const formatAuthError = (err, action) => {
+    if (err.code === 'ECONNABORTED') {
+      return 'The server took too long to respond (it may be waking up from idle). Please try again in a few seconds.';
+    }
+    if (!err.response) {
+      return 'Cannot reach the backend API. Please verify your deployment routing and that the backend service is running.';
+    }
+    const status = err.response.status;
+    const serverMessage = err.response.data?.message;
+    if (status === 404 || status === 502 || status === 504) {
+      return `Backend API is unavailable (HTTP ${status}). Check the Vercel backend service deployment and logs.`;
+    }
+    if (status === 503) {
+      return serverMessage || 'Database or backend service is temporarily unavailable (HTTP 503).';
+    }
+    if (serverMessage) {
+      return serverMessage;
+    }
+    if (status === 401 && action === 'login') {
+      return 'Invalid username/email or password.';
+    }
+    return action === 'login'
+      ? `Login failed (HTTP ${status}). Please verify your credentials.`
+      : `Registration failed (HTTP ${status}). Please check your details and try again.`;
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
@@ -27,7 +63,10 @@ const Login = () => {
     setLoading(true);
 
     try {
-      const response = await api.post('/api/auth/login', { username, password });
+      const response = await api.post('/api/auth/login', {
+        username: username.trim(),
+        password,
+      });
       const { token, role: userRole, email: userEmail } = response.data;
       
       localStorage.setItem('token', token);
@@ -38,10 +77,7 @@ const Login = () => {
       navigate('/');
     } catch (err) {
       console.error(err);
-      setError(
-        err.response?.data?.message || 
-        'Invalid credentials. Please verify your username and password.'
-      );
+      setError(formatAuthError(err, 'login'));
     } finally {
       setLoading(false);
     }
@@ -53,30 +89,38 @@ const Login = () => {
     setSuccess('');
     setLoading(true);
 
+    const trimmedUsername = username.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+
     try {
-      await api.post('/api/auth/register', { username, email, password, role });
-      setSuccess('Account registered successfully! You can now log in.');
+      await api.post('/api/auth/register', {
+        username: trimmedUsername,
+        email: trimmedEmail,
+        password,
+        role,
+      });
+      setSuccess('Account registered successfully! You can now sign in with your username or email.');
+      setUsername(trimmedUsername);
+      setEmail(trimmedEmail);
       setIsRegistering(false);
-      // Reset fields
       setPassword('');
     } catch (err) {
       console.error(err);
-      setError(
-        err.response?.data?.message || 
-        'Registration failed. Please make sure details are correct.'
-      );
+      setError(formatAuthError(err, 'register'));
     } finally {
       setLoading(false);
     }
   };
 
   const prefillCredentials = (userType) => {
+    setError('');
+    setSuccess('');
     if (userType === 'admin') {
       setUsername('admin');
       setPassword('admin123');
     } else {
       setUsername('planner');
-      setPassword('admin123');
+      setPassword('planner123');
     }
     setIsRegistering(false);
   };
@@ -117,6 +161,12 @@ const Login = () => {
           </div>
         )}
 
+        {slowWarning && (
+          <div className="mb-4 p-3 bg-indigo-500/10 border border-indigo-500/30 rounded-xl text-[11px] text-indigo-300 text-center">
+            Waking up the backend server — first request after idle may take a few seconds...
+          </div>
+        )}
+
         {isRegistering ? (
           /* Sign Up Form */
           <form onSubmit={handleRegister} className="space-y-4">
@@ -129,9 +179,11 @@ const Login = () => {
                 <input
                   type="text"
                   required
+                  minLength={3}
+                  maxLength={50}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Choose username"
+                  placeholder="Choose username (3-50 chars)"
                   className="w-full pl-10 pr-4 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all text-xs"
                 />
               </div>
@@ -163,9 +215,11 @@ const Login = () => {
                 <input
                   type="password"
                   required
+                  minLength={6}
+                  maxLength={100}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Create password"
+                  placeholder="Create password (min 6 chars)"
                   className="w-full pl-10 pr-4 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all text-xs"
                 />
               </div>
@@ -178,7 +232,7 @@ const Login = () => {
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-350 outline-none focus:border-indigo-500 text-xs"
+                className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 outline-none focus:border-indigo-500 text-xs"
               >
                 <option value="ROLE_PLANNER">Retail Planner</option>
                 <option value="ROLE_ADMIN">System Administrator</option>
@@ -188,7 +242,7 @@ const Login = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center space-x-2 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-550 text-slate-100 font-semibold rounded-xl transition-all duration-200 shadow-lg shadow-indigo-600/20 active:scale-[0.98] disabled:opacity-50 text-xs"
+              className="w-full flex items-center justify-center space-x-2 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-slate-100 font-semibold rounded-xl transition-all duration-200 shadow-lg shadow-indigo-600/20 active:scale-[0.98] disabled:opacity-50 text-xs"
             >
               <UserPlus size={16} />
               <span>{loading ? 'Registering Account...' : 'Register Account'}</span>
@@ -197,7 +251,7 @@ const Login = () => {
             <div className="text-center pt-2">
               <button
                 type="button"
-                onClick={() => { setIsRegistering(false); setError(''); }}
+                onClick={() => { setIsRegistering(false); setError(''); setSuccess(''); }}
                 className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold transition-all"
               >
                 Already have an account? Sign In
@@ -209,7 +263,7 @@ const Login = () => {
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
-                Username
+                Username or Email
               </label>
               <div className="relative">
                 <User className="absolute left-3.5 top-2.5 text-slate-500" size={16} />
@@ -218,7 +272,7 @@ const Login = () => {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Enter username"
+                  placeholder="Enter username or email"
                   className="w-full pl-10 pr-4 py-2 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all text-xs"
                 />
               </div>
@@ -253,7 +307,7 @@ const Login = () => {
             <div className="text-center pt-2">
               <button
                 type="button"
-                onClick={() => { setIsRegistering(true); setError(''); }}
+                onClick={() => { setIsRegistering(true); setError(''); setSuccess(''); }}
                 className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold transition-all"
               >
                 New to the platform? Register Account

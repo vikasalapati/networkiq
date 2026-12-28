@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
@@ -25,7 +26,7 @@ public class ForecastServiceImpl implements ForecastService {
     private final DemandForecastRepository forecastRepository;
     private final InventoryRepository inventoryRepository;
     private final SalesRepository salesRepository;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
 
     @Value("${ml.service.url:http://localhost:5000/predict}")
     private String mlServiceUrl;
@@ -37,6 +38,10 @@ public class ForecastServiceImpl implements ForecastService {
         this.forecastRepository = forecastRepository;
         this.inventoryRepository = inventoryRepository;
         this.salesRepository = salesRepository;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(25000);
+        this.restTemplate = new RestTemplate(factory);
     }
 
     @Override

@@ -12,9 +12,28 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("Multi-Agent-Core")
 
 # Database URL
-DB_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/networkiq")
+DB_URL = (
+    os.getenv("DATABASE_URL")
+    or os.getenv("POSTGRES_URL")
+    or "postgresql://postgres:postgres@localhost:5432/networkiq"
+)
 if DB_URL.startswith("postgres://"):
     DB_URL = DB_URL.replace("postgres://", "postgresql://", 1)
+
+_engine = None
+
+
+def get_engine():
+    global _engine
+    if _engine is None:
+        _engine = create_engine(
+            DB_URL,
+            pool_pre_ping=True,
+            pool_size=2,
+            max_overflow=3,
+            pool_recycle=300,
+        )
+    return _engine
 
 # Helper: Haversine distance
 def calculate_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -415,7 +434,7 @@ agent_graph = build_multi_agent_graph()
 
 # DB Helper: Fetch Optimization State Inputs
 def load_state_from_db() -> Dict[str, Any]:
-    engine = create_engine(DB_URL)
+    engine = get_engine()
     state = {
         "inventory": [],
         "forecasts": [],
@@ -464,7 +483,7 @@ def load_state_from_db() -> Dict[str, Any]:
 
 # DB Helper: Save final recommendations to PostgreSQL
 def save_recommendations_to_db(recommendations: List[Dict[str, Any]]):
-    engine = create_engine(DB_URL)
+    engine = get_engine()
     
     # 1. Clear previous PENDING recommendations to avoid overlapping options
     clear_query = "DELETE FROM recommendations WHERE status = 'PENDING'"

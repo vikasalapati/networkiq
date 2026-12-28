@@ -13,7 +13,11 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ML-Forecaster")
 
 # DB Configuration
-DB_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/networkiq")
+DB_URL = (
+    os.getenv("DATABASE_URL")
+    or os.getenv("POSTGRES_URL")
+    or "postgresql://postgres:postgres@localhost:5432/networkiq"
+)
 if DB_URL.startswith("postgres://"):
     DB_URL = DB_URL.replace("postgres://", "postgresql://", 1)
 MODEL_DIR = os.getenv("MODEL_DIR", "/tmp/models" if os.getenv("VERCEL") else "models")
@@ -26,7 +30,13 @@ class DemandForecastModel:
     def __init__(self):
         self.engine = None
         try:
-            self.engine = create_engine(DB_URL)
+            self.engine = create_engine(
+                DB_URL,
+                pool_pre_ping=True,
+                pool_size=2,
+                max_overflow=3,
+                pool_recycle=300,
+            )
             logger.info("Database engine configured successfully.")
         except Exception as e:
             logger.error(f"Failed to connect to database at startup: {e}")

@@ -18,6 +18,6 @@ public class DatabaseSeeder implements CommandLineRunner {
     @Override
     public void run(String... args) throws Exception {
         log.info("Database Seeder running...");
-        userService.seedAdminUser();
+        userService.seedDefaultUsers();
     }
 }

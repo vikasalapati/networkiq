@@ -1,9 +1,5 @@
--- Seed Users (passwords are 'admin123' and 'planner123' respectively, encoded with BCrypt)
-INSERT INTO users (username, password, email, role, created_at, updated_at) 
-VALUES 
-('admin', '$2a$10$8.UnVuG9HHgffUDAlk8qCOuy5ErwBi6x3mK6yDSgOFaM69OCs5e5e', 'admin@networkiq.com', 'ROLE_ADMIN', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-('planner', '$2a$10$8.UnVuG9HHgffUDAlk8qCOuy5ErwBi6x3mK6yDSgOFaM69OCs5e5e', 'planner@networkiq.com', 'ROLE_PLANNER', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-ON CONFLICT (username) DO NOTHING;
+-- Default user accounts ('admin' and 'planner') are seeded securely in UserServiceImpl
+-- using real BCrypt hashes generated at runtime (avoiding placeholder hashes in SQL).
 
 -- Seed Stores (Indian Cities)
 INSERT INTO stores (id, name, city, latitude, longitude, capacity, created_at, updated_at)
@@ -70,36 +66,39 @@ VALUES
 (25, NULL, 2, 5, 280, 30, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 ON CONFLICT (id) DO NOTHING;
 
--- Seed Sales History (Used by forecast service heuristics)
+-- Seed Sales History once (idempotent across container restarts)
 INSERT INTO sales (store_id, product_id, sale_date, quantity, revenue, created_at)
-VALUES
+SELECT v.store_id, v.product_id, v.sale_date, v.quantity, v.revenue, CURRENT_TIMESTAMP
+FROM (VALUES
 -- Mumbai Store Sales
-(1, 1, '2026-08-01', 5, 399500.0, CURRENT_TIMESTAMP),
-(1, 1, '2026-08-02', 3, 239700.0, CURRENT_TIMESTAMP),
-(1, 1, '2026-08-03', 4, 319600.0, CURRENT_TIMESTAMP),
-(1, 1, '2026-08-04', 6, 479400.0, CURRENT_TIMESTAMP),
-(1, 1, '2026-08-05', 2, 159800.0, CURRENT_TIMESTAMP),
-(1, 1, '2026-08-06', 4, 319600.0, CURRENT_TIMESTAMP),
+(1, 1, DATE '2026-08-01', 5, 399500.0),
+(1, 1, DATE '2026-08-02', 3, 239700.0),
+(1, 1, DATE '2026-08-03', 4, 319600.0),
+(1, 1, DATE '2026-08-04', 6, 479400.0),
+(1, 1, DATE '2026-08-05', 2, 159800.0),
+(1, 1, DATE '2026-08-06', 4, 319600.0),
 
-(1, 3, '2026-08-01', 3, 89970.0, CURRENT_TIMESTAMP),
-(1, 3, '2026-08-02', 2, 59980.0, CURRENT_TIMESTAMP),
-(1, 3, '2026-08-03', 4, 119960.0, CURRENT_TIMESTAMP),
-(1, 3, '2026-08-04', 1, 29990.0, CURRENT_TIMESTAMP),
-(1, 3, '2026-08-05', 3, 89970.0, CURRENT_TIMESTAMP),
+(1, 3, DATE '2026-08-01', 3, 89970.0),
+(1, 3, DATE '2026-08-02', 2, 59980.0),
+(1, 3, DATE '2026-08-03', 4, 119960.0),
+(1, 3, DATE '2026-08-04', 1, 29990.0),
+(1, 3, DATE '2026-08-05', 3, 89970.0),
 
 -- Delhi Store Sales
-(2, 2, '2026-08-01', 8, 999200.0, CURRENT_TIMESTAMP),
-(2, 2, '2026-08-02', 6, 749400.0, CURRENT_TIMESTAMP),
-(2, 2, '2026-08-03', 5, 624500.0, CURRENT_TIMESTAMP),
-(2, 2, '2026-08-04', 7, 874300.0, CURRENT_TIMESTAMP),
-(2, 2, '2026-08-05', 9, 1124100.0, CURRENT_TIMESTAMP),
+(2, 2, DATE '2026-08-01', 8, 999200.0),
+(2, 2, DATE '2026-08-02', 6, 749400.0),
+(2, 2, DATE '2026-08-03', 5, 624500.0),
+(2, 2, DATE '2026-08-04', 7, 874300.0),
+(2, 2, DATE '2026-08-05', 9, 1124100.0),
 
 -- Bangalore Store Sales
-(3, 4, '2026-08-01', 2, 229800.0, CURRENT_TIMESTAMP),
-(3, 4, '2026-08-02', 4, 459200.0, CURRENT_TIMESTAMP),
-(3, 4, '2026-08-03', 3, 344700.0, CURRENT_TIMESTAMP),
-(3, 4, '2026-08-04', 2, 229800.0, CURRENT_TIMESTAMP),
-(3, 4, '2026-08-05', 3, 344700.0, CURRENT_TIMESTAMP);
+(3, 4, DATE '2026-08-01', 2, 229800.0),
+(3, 4, DATE '2026-08-02', 4, 459200.0),
+(3, 4, DATE '2026-08-03', 3, 344700.0),
+(3, 4, DATE '2026-08-04', 2, 229800.0),
+(3, 4, DATE '2026-08-05', 3, 344700.0)
+) AS v(store_id, product_id, sale_date, quantity, revenue)
+WHERE NOT EXISTS (SELECT 1 FROM sales);
 
 -- Synchronize Auto-Increment Sequences with Manual IDs
 SELECT setval('stores_id_seq', COALESCE((SELECT MAX(id) FROM stores), 1));
