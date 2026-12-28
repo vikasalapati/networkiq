@@ -45,12 +45,13 @@ const Dashboard = () => {
 
   const fetchMetrics = async (showGlow = false) => {
     if (showGlow) setRefreshing(true);
+    setError('');
     try {
       const response = await api.get('/api/dashboard/metrics');
       setMetrics(response.data);
     } catch (err) {
       console.error(err);
-      setError('Failed to fetch dashboard metrics.');
+      setError(err.response?.data?.message || 'Failed to fetch dashboard metrics.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -72,6 +73,21 @@ const Dashboard = () => {
     );
   }
 
+  if (!metrics) {
+    return (
+      <div className="glass-panel p-8 rounded-2xl max-w-lg mx-auto mt-10 text-center space-y-4 border-l-4 border-l-red-500">
+        <AlertTriangle className="text-red-400 mx-auto" size={32} />
+        <p className="text-sm text-slate-300">{error || 'Unable to load dashboard metrics.'}</p>
+        <button
+          onClick={() => { setLoading(true); fetchMetrics(); }}
+          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-slate-100 rounded-xl text-xs font-semibold"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   // Chart 1: Shortages vs Excess Stock
   const barChartData = {
     labels: ['Current Stock', 'Forecasted Sales', 'Safety Stock Level', 'Net Shortages', 'Net Surplus'],
@@ -80,7 +96,7 @@ const Dashboard = () => {
         label: 'Quantity (Units)',
         data: metrics ? [
           metrics.totalCurrentStock,
-          metrics.totalForecastedDemand || 1500, // Fallback placeholder if ML not run
+          metrics.totalForecastedDemand ?? 0,
           metrics.totalCurrentStock - metrics.totalExcessStock + metrics.totalShortages, // Total safety target
           metrics.totalShortages,
           metrics.totalExcessStock

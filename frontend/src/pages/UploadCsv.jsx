@@ -70,11 +70,7 @@ const UploadCsv = () => {
     formData.append('file', file);
 
     try {
-      const response = await api.post('/api/csv/upload', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      });
+      const response = await api.post('/api/csv/upload', formData);
       setReport(response.data);
       setFile(null);
     } catch (err) {
@@ -121,10 +117,10 @@ const UploadCsv = () => {
             onDragLeave={handleDrag}
             onDrop={handleDrop}
             className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center transition-all ${
-              dragActive 
-                ? 'border-indigo-500 bg-indigo-550/5' 
-                : file 
-                  ? 'border-emerald-500/50 bg-emerald-550/5' 
+              dragActive
+                ? 'border-indigo-500 bg-indigo-500/5'
+                : file
+                  ? 'border-emerald-500/50 bg-emerald-500/5'
                   : 'border-slate-800 hover:border-slate-700 hover:bg-slate-900/10'
             }`}
           >
@@ -202,7 +198,7 @@ const UploadCsv = () => {
                 <AlertTriangle className="text-yellow-500" size={14} />
                 <span>Parser Discrepancies and Warnings ({report.errors.length})</span>
               </div>
-              <div className="max-h-60 overflow-y-auto bg-slate-950 border border-slate-850 rounded-xl p-4 font-mono text-[10px] text-slate-400 space-y-2">
+              <div className="max-h-60 overflow-y-auto bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-[10px] text-slate-400 space-y-2">
                 {report.errors.map((err, i) => (
                   <div key={i} className="py-1 border-b border-slate-900/60 last:border-0">
                     <span className="text-red-500">⚠</span> {err}

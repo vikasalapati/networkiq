@@ -5,6 +5,7 @@ import {
   Search, 
   TrendingUp, 
   CheckCircle,
+  AlertCircle,
   Building2
 } from 'lucide-react';
 import api from '../api';
@@ -15,6 +16,7 @@ const Forecast = () => {
   const [triggering, setTriggering] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
+  const [statusType, setStatusType] = useState('success');
 
   const fetchForecasts = async () => {
     try {
@@ -36,11 +38,13 @@ const Forecast = () => {
     setStatusMessage('');
     try {
       const res = await api.post('/api/forecast/trigger');
+      setStatusType('success');
       setStatusMessage(res.data.message || 'Forecasting completed successfully!');
       fetchForecasts();
     } catch (err) {
       console.error(err);
-      setStatusMessage('Forecasting failed. Make sure ML microservice is configured.');
+      setStatusType('error');
+      setStatusMessage(err.response?.data?.message || 'Forecasting failed. Check backend and ML service logs.');
     } finally {
       setTriggering(false);
     }
@@ -65,15 +69,15 @@ const Forecast = () => {
         
         <div className="flex items-center space-x-4">
           {statusMessage && (
-            <span className="text-xs text-emerald-400 font-semibold flex items-center space-x-1">
-              <CheckCircle size={14} />
+            <span className={`text-xs font-semibold flex items-center space-x-1 ${statusType === 'error' ? 'text-red-400' : 'text-emerald-400'}`}>
+              {statusType === 'error' ? <AlertCircle size={14} /> : <CheckCircle size={14} />}
               <span>{statusMessage}</span>
             </span>
           )}
           <button
             onClick={handleTriggerForecast}
             disabled={triggering}
-            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-indigo-650 hover:from-cyan-500 hover:to-indigo-550 disabled:opacity-50 text-slate-100 font-bold rounded-xl text-xs transition-all active:scale-[0.97] shadow-lg shadow-cyan-600/10"
+            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 disabled:opacity-50 text-slate-100 font-bold rounded-xl text-xs transition-all active:scale-[0.97] shadow-lg shadow-cyan-600/10"
           >
             {triggering ? (
               <>
@@ -147,13 +151,13 @@ const Forecast = () => {
                         </div>
                       </td>
                       <td className="p-4 text-center font-semibold text-slate-400">
-                        {new Date(item.forecastDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                        {new Date(`${item.forecastDate}T00:00:00`).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
                       </td>
                       <td className="p-4 text-center font-bold text-slate-200">{item.quantity}</td>
                       <td className="p-4 text-center">
                         <div className="flex items-center justify-center space-x-2">
                           <span className={`font-semibold font-mono ${confColor}`}>{conf.toFixed(0)}%</span>
-                          <div className="w-12 h-1 bg-slate-850 rounded-full overflow-hidden">
+                          <div className="w-12 h-1 bg-slate-800 rounded-full overflow-hidden">
                             <div className={`h-full ${conf >= 85 ? 'bg-emerald-500' : 'bg-indigo-500'}`} style={{ width: `${conf}%` }}></div>
                           </div>
                         </div>

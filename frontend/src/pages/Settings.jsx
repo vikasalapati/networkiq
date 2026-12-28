@@ -1,19 +1,46 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   User, 
   Mail, 
   Shield, 
   Database, 
-  HelpCircle, 
-  Settings as SettingsIcon,
+  RefreshCw,
   Server
 } from 'lucide-react';
+import api from '../api';
 
 const Settings = () => {
   const username = localStorage.getItem('username') || 'Planner';
   const email = localStorage.getItem('email') || 'planner@networkiq.com';
   const role = localStorage.getItem('role') || 'ROLE_PLANNER';
   const friendlyRole = role.replace('ROLE_', '');
+  const apiOrigin = api.defaults.baseURL || window.location.origin;
+
+  const [health, setHealth] = useState({ status: 'CHECKING', database: 'CHECKING', error: null });
+
+  const checkHealth = async () => {
+    setHealth({ status: 'CHECKING', database: 'CHECKING', error: null });
+    try {
+      const res = await api.get('/api/health');
+      setHealth({
+        status: res.data?.status || 'UP',
+        database: res.data?.database || 'UP',
+        error: null
+      });
+    } catch (err) {
+      setHealth({
+        status: 'DOWN',
+        database: err.response?.data?.database || 'DOWN',
+        error: err.response?.data?.error || err.response?.data?.message || err.message
+      });
+    }
+  };
+
+  useEffect(() => {
+    checkHealth();
+  }, []);
+
+  const isHealthy = health.status === 'UP' && health.database === 'UP';
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-10">
@@ -62,30 +89,30 @@ const Settings = () => {
           <div className="flex items-center justify-between py-3">
             <div>
               <span className="font-semibold text-slate-200 block">Spring Boot API Gateway</span>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">Standard core services Orchestrator connection endpoint.</span>
+              <span className="text-[10px] text-slate-500 mt-0.5 block">Core orchestrator endpoint used by this frontend.</span>
             </div>
-            <span className="font-mono text-[10px] px-2.5 py-1 bg-slate-950 text-slate-400 rounded-lg border border-slate-850">
-              http://localhost:8080
+            <span className="font-mono text-[10px] px-2.5 py-1 bg-slate-950 text-slate-400 rounded-lg border border-slate-800">
+              {apiOrigin}/api
             </span>
           </div>
 
           <div className="flex items-center justify-between py-3">
             <div>
               <span className="font-semibold text-slate-200 block">FastAPI XGBoost Forecast Microservice</span>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">XGBoost prediction engine REST endpoint.</span>
+              <span className="text-[10px] text-slate-500 mt-0.5 block">XGBoost prediction engine bound privately to the backend.</span>
             </div>
-            <span className="font-mono text-[10px] px-2.5 py-1 bg-slate-950 text-slate-400 rounded-lg border border-slate-850">
-              http://localhost:5000
+            <span className="font-mono text-[10px] px-2.5 py-1 bg-slate-950 text-slate-400 rounded-lg border border-slate-800">
+              Internal Service Binding
             </span>
           </div>
 
           <div className="flex items-center justify-between py-3">
             <div>
               <span className="font-semibold text-slate-200 block">FastAPI LangGraph Cooperating Agent Service</span>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">Multi-agent LangGraph workflow execution endpoints.</span>
+              <span className="text-[10px] text-slate-500 mt-0.5 block">Multi-agent LangGraph workflow bound privately to the backend.</span>
             </div>
-            <span className="font-mono text-[10px] px-2.5 py-1 bg-slate-950 text-slate-400 rounded-lg border border-slate-850">
-              http://localhost:8000
+            <span className="font-mono text-[10px] px-2.5 py-1 bg-slate-950 text-slate-400 rounded-lg border border-slate-800">
+              Internal Service Binding
             </span>
           </div>
 
@@ -99,18 +126,32 @@ const Settings = () => {
         </div>
       </div>
 
-      {/* Database status */}
-      <div className="glass-panel p-6 rounded-2xl flex items-center justify-between border-l-4 border-l-emerald-500">
+      {/* Live Database status */}
+      <div className={`glass-panel p-6 rounded-2xl flex items-center justify-between border-l-4 ${isHealthy ? 'border-l-emerald-500' : health.status === 'CHECKING' ? 'border-l-indigo-500' : 'border-l-red-500'}`}>
         <div className="flex items-center space-x-3">
-          <div className="p-2.5 bg-emerald-500/10 rounded-xl text-emerald-400">
+          <div className={`p-2.5 rounded-xl ${isHealthy ? 'bg-emerald-500/10 text-emerald-400' : health.status === 'CHECKING' ? 'bg-indigo-500/10 text-indigo-400' : 'bg-red-500/10 text-red-400'}`}>
             <Database size={18} />
           </div>
           <div>
-            <h4 className="text-xs font-semibold text-slate-200">PostgreSQL Relational DB Connected</h4>
-            <p className="text-[10px] text-slate-500 mt-0.5">Storing user credentials, physical inventory, sales history, and forecasts.</p>
+            <h4 className="text-xs font-semibold text-slate-200">
+              {health.status === 'CHECKING'
+                ? 'Checking PostgreSQL & Backend Health...'
+                : isHealthy
+                  ? 'PostgreSQL Relational DB Connected'
+                  : `Backend / Database Unavailable (${health.status})`}
+            </h4>
+            <p className="text-[10px] text-slate-500 mt-0.5">
+              {health.error || 'Storing user credentials, physical inventory, sales history, and forecasts.'}
+            </p>
           </div>
         </div>
-        <div className="h-2 w-2 rounded-full bg-emerald-500 glow-border-indigo"></div>
+        <button
+          onClick={checkHealth}
+          className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-200 transition-all"
+          title="Recheck health"
+        >
+          <RefreshCw size={14} className={health.status === 'CHECKING' ? 'animate-spin' : ''} />
+        </button>
       </div>
     </div>
   );

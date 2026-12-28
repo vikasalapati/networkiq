@@ -13,6 +13,8 @@ const Login = () => {
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
   const [slowWarning, setSlowWarning] = useState(false);
+  const [healthStatus, setHealthStatus] = useState(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -51,9 +53,33 @@ const Login = () => {
     if (status === 401 && action === 'login') {
       return 'Invalid username/email or password.';
     }
+    if (status >= 500) {
+      return `Backend server failed to respond (HTTP ${status}). Click "Check Backend Status" below or check Vercel Runtime Logs for the backend service.`;
+    }
     return action === 'login'
       ? `Login failed (HTTP ${status}). Please verify your credentials.`
       : `Registration failed (HTTP ${status}). Please check your details and try again.`;
+  };
+
+  const checkBackendHealth = async () => {
+    setCheckingHealth(true);
+    setHealthStatus(null);
+    try {
+      const res = await api.get('/api/health');
+      setHealthStatus({
+        ok: res.data?.status === 'UP',
+        message: `Backend ${res.data?.status || 'UP'} · Database ${res.data?.database || 'UP'}`
+      });
+    } catch (err) {
+      const status = err.response?.status;
+      const detail = err.response?.data?.error || err.response?.data?.message || (err.code === 'ECONNABORTED' ? 'Request timed out' : err.message);
+      setHealthStatus({
+        ok: false,
+        message: status ? `Health check failed (HTTP ${status}): ${detail}` : `Cannot reach backend: ${detail}`
+      });
+    } finally {
+      setCheckingHealth(false);
+    }
   };
 
   const handleLogin = async (e) => {
@@ -334,6 +360,21 @@ const Login = () => {
             >
               Retail Planner
             </button>
+          </div>
+          <div className="mt-4 text-center space-y-2">
+            <button
+              type="button"
+              onClick={checkBackendHealth}
+              disabled={checkingHealth}
+              className="text-[10px] text-slate-400 hover:text-indigo-400 underline underline-offset-2 disabled:opacity-50"
+            >
+              {checkingHealth ? 'Checking backend & database...' : 'Check Backend Status (/api/health)'}
+            </button>
+            {healthStatus && (
+              <div className={`text-[10px] px-3 py-1.5 rounded-lg border ${healthStatus.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-red-500/10 border-red-500/30 text-red-400'}`}>
+                {healthStatus.message}
+              </div>
+            )}
           </div>
         </div>
       </div>

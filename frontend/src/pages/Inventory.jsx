@@ -29,6 +29,7 @@ const Inventory = () => {
   const [selectedItem, setSelectedItem] = useState(null);
 
   // Form states
+  const [locationType, setLocationType] = useState('warehouse');
   const [newStoreId, setNewStoreId] = useState('');
   const [newWarehouseId, setNewWarehouseId] = useState('');
   const [newProductId, setNewProductId] = useState('');
@@ -59,10 +60,6 @@ const Inventory = () => {
 
   const fetchReferences = async () => {
     try {
-      // Fetch list of stores, warehouses, products to build dropdown selections in modal
-      const rec = await api.get('/api/dashboard/metrics'); // metrics aggregates info
-      // But we need catalogs to select ids. In fallback, we query inventory list or we will query catalogs
-      // To keep it simple and compile-safe, let's fetch inventory list and parse unique locations and products!
       const response = await api.get('/api/inventory');
       
       const uniqueStores = [];
@@ -131,17 +128,18 @@ const Inventory = () => {
     e.preventDefault();
     try {
       const payload = {
-        productId: parseInt(newProductId),
-        stockQuantity: parseInt(newQuantity),
-        safetyStock: parseInt(newSafety),
-        storeId: newStoreId ? parseInt(newStoreId) : null,
-        warehouseId: newWarehouseId ? parseInt(newWarehouseId) : null
+        productId: parseInt(newProductId, 10),
+        stockQuantity: parseInt(newQuantity, 10),
+        safetyStock: parseInt(newSafety, 10),
+        storeId: locationType === 'store' && newStoreId ? parseInt(newStoreId, 10) : null,
+        warehouseId: locationType === 'warehouse' && newWarehouseId ? parseInt(newWarehouseId, 10) : null
       };
       
       await api.post('/api/inventory', payload);
       setShowAddModal(false);
       
       // Clear forms
+      setLocationType('warehouse');
       setNewStoreId('');
       setNewWarehouseId('');
       setNewProductId('');
@@ -165,13 +163,13 @@ const Inventory = () => {
     e.preventDefault();
     try {
       await api.put(`/api/inventory/${selectedItem.id}`, {
-        stockQuantity: parseInt(editQuantity),
-        safetyStock: parseInt(editSafety)
+        stockQuantity: parseInt(editQuantity, 10),
+        safetyStock: parseInt(editSafety, 10)
       });
       setShowEditModal(false);
       fetchInventory();
     } catch (err) {
-      alert('Failed to modify stock details.');
+      alert(err.response?.data?.message || 'Failed to modify stock details.');
     }
   };
 
@@ -181,7 +179,7 @@ const Inventory = () => {
         await api.delete(`/api/inventory/${id}`);
         fetchInventory();
       } catch (err) {
-        alert('Failed to delete inventory record.');
+        alert(err.response?.data?.message || 'Failed to delete inventory record.');
       }
     }
   };
@@ -319,7 +317,7 @@ const Inventory = () => {
                       <td className="p-4 text-center">
                         <div className="flex items-center justify-center space-x-1.5">
                           <span className="font-semibold">{item.capacityUtilization}%</span>
-                          <div className="w-10 h-1 bg-slate-850 rounded-full overflow-hidden">
+                          <div className="w-10 h-1 bg-slate-800 rounded-full overflow-hidden">
                             <div className={`h-full ${item.capacityUtilization > 85 ? 'bg-red-500' : 'bg-indigo-500'}`} style={{ width: `${Math.min(100, item.capacityUtilization)}%` }}></div>
                           </div>
                         </div>
@@ -369,27 +367,27 @@ const Inventory = () => {
                 <div className="grid grid-cols-2 gap-4">
                   <button
                     type="button"
-                    onClick={() => { setNewStoreId(''); setNewWarehouseId('0'); }}
-                    className={`py-2 text-xs font-semibold rounded-xl border ${newWarehouseId === '0' ? 'bg-indigo-600/15 border-indigo-500 text-indigo-300' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+                    onClick={() => { setLocationType('warehouse'); setNewStoreId(''); }}
+                    className={`py-2 text-xs font-semibold rounded-xl border ${locationType === 'warehouse' ? 'bg-indigo-600/15 border-indigo-500 text-indigo-300' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
                   >
                     Warehouse Placement
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setNewWarehouseId(''); setNewStoreId('0'); }}
-                    className={`py-2 text-xs font-semibold rounded-xl border ${newStoreId === '0' ? 'bg-cyan-600/15 border-cyan-500 text-cyan-300' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+                    onClick={() => { setLocationType('store'); setNewWarehouseId(''); }}
+                    className={`py-2 text-xs font-semibold rounded-xl border ${locationType === 'store' ? 'bg-cyan-600/15 border-cyan-500 text-cyan-300' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
                   >
                     Store Placement
                   </button>
                 </div>
               </div>
 
-              {newStoreId === '0' && (
+              {locationType === 'store' && (
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Select Target Retail Store</label>
                   <select
                     required
-                    value={newStoreId === '0' ? '' : newStoreId}
+                    value={newStoreId}
                     onChange={(e) => setNewStoreId(e.target.value)}
                     className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-300 text-xs outline-none focus:border-indigo-500"
                   >
@@ -399,12 +397,12 @@ const Inventory = () => {
                 </div>
               )}
 
-              {newWarehouseId === '0' && (
+              {locationType === 'warehouse' && (
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Select Target Warehouse Hub</label>
                   <select
                     required
-                    value={newWarehouseId === '0' ? '' : newWarehouseId}
+                    value={newWarehouseId}
                     onChange={(e) => setNewWarehouseId(e.target.value)}
                     className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-300 text-xs outline-none focus:border-indigo-500"
                   >

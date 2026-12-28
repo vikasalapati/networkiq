@@ -22,6 +22,7 @@ const Recommendations = () => {
   const [loading, setLoading] = useState(true);
   const [optimizing, setOptimizing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [statusType, setStatusType] = useState('success');
   
   // Expand logs state
   const [expandedId, setExpandedId] = useState(null);
@@ -50,11 +51,13 @@ const Recommendations = () => {
     setStatusMessage('');
     try {
       const res = await api.post('/api/recommendations/trigger');
+      setStatusType('success');
       setStatusMessage(res.data.message || 'Optimization run completed successfully!');
       fetchRecommendations();
     } catch (err) {
       console.error(err);
-      setStatusMessage('Optimization sweep failed. Verify agent microservice status.');
+      setStatusType('error');
+      setStatusMessage(err.response?.data?.message || 'Optimization sweep failed. Check backend and agent service logs.');
     } finally {
       setOptimizing(false);
     }
@@ -99,12 +102,12 @@ const Recommendations = () => {
         
         <div className="flex items-center space-x-4">
           {statusMessage && (
-            <span className="text-xs text-indigo-400 font-semibold">{statusMessage}</span>
+            <span className={`text-xs font-semibold ${statusType === 'error' ? 'text-red-400' : 'text-indigo-400'}`}>{statusMessage}</span>
           )}
           <button
             onClick={handleOptimize}
             disabled={optimizing}
-            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-650 hover:from-indigo-500 hover:to-purple-550 disabled:opacity-50 text-slate-100 font-bold rounded-xl text-xs transition-all active:scale-[0.97] shadow-lg shadow-indigo-600/10 animate-pulse"
+            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 text-slate-100 font-bold rounded-xl text-xs transition-all active:scale-[0.97] shadow-lg shadow-indigo-600/10"
           >
             {optimizing ? (
               <>
@@ -251,7 +254,7 @@ const Recommendations = () => {
                         </button>
                         <button
                           onClick={() => startEdit(rec)}
-                          className="w-full py-2 bg-slate-800 hover:bg-slate-750 hover:text-indigo-400 text-slate-400 text-xs font-semibold rounded-xl border border-slate-800 transition-all flex items-center justify-center space-x-1.5"
+                          className="w-full py-2 bg-slate-800 hover:bg-slate-700 hover:text-indigo-400 text-slate-400 text-xs font-semibold rounded-xl border border-slate-800 transition-all flex items-center justify-center space-x-1.5"
                         >
                           <Edit3 size={13} />
                           <span>Modify Qty</span>
@@ -286,7 +289,7 @@ const Recommendations = () => {
                       {Object.entries(logs).map(([agent, text]) => {
                         const friendlyAgentName = agent.replace('Agent', ' Agent').replace(/^[a-z]/, c => c.toUpperCase());
                         return (
-                          <div key={agent} className="p-3 bg-slate-900/50 rounded-xl border border-slate-850 space-y-1.5">
+                          <div key={agent} className="p-3 bg-slate-900/50 rounded-xl border border-slate-800 space-y-1.5">
                             <span className="text-[9px] font-bold text-indigo-400 uppercase tracking-widest">{friendlyAgentName}</span>
                             <p className="text-slate-400 leading-relaxed text-[10px]">{text}</p>
                           </div>
