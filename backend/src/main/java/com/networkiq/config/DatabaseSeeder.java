@@ -16,8 +16,12 @@ public class DatabaseSeeder implements CommandLineRunner {
     }
 
     @Override
-    public void run(String... args) throws Exception {
+    public void run(String... args) {
         log.info("Database Seeder running...");
-        userService.seedDefaultUsers();
+        try {
+            userService.seedDefaultUsers();
+        } catch (Exception ex) {
+            log.error("Database seeding failed (verify DB connectivity and credentials): {}", ex.getMessage(), ex);
+        }
     }
 }

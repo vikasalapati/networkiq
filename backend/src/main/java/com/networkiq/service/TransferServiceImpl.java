@@ -1,6 +1,7 @@
 package com.networkiq.service;
 
 import com.networkiq.dto.TransferDto;
+import com.networkiq.dto.TransferHistoryDto;
 import com.networkiq.exception.BadRequestException;
 import com.networkiq.exception.ResourceNotFoundException;
 import com.networkiq.model.*;
@@ -32,14 +33,16 @@ public class TransferServiceImpl implements TransferService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<TransferDto> getAllTransfers() {
         log.info("Fetching all stock transfers");
-        return transferRepository.findAll().stream()
+        return transferRepository.findAllWithDetails().stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<TransferDto> getTransfersByStatus(String status) {
         log.info("Fetching transfers with status: {}", status);
         TransferStatus transferStatus;
@@ -48,18 +51,21 @@ public class TransferServiceImpl implements TransferService {
         } catch (IllegalArgumentException e) {
             throw new BadRequestException("Invalid transfer status. Supported statuses: SCHEDULED, IN_TRANSIT, COMPLETED, CANCELLED.");
         }
-        return transferRepository.findByStatus(transferStatus).stream()
+        return transferRepository.findByStatusWithDetails(transferStatus).stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
 
     @Override
-    public List<TransferHistory> getTransferHistory(Long transferId) {
+    @Transactional(readOnly = true)
+    public List<TransferHistoryDto> getTransferHistory(Long transferId) {
         log.info("Fetching audit history for transfer ID: {}", transferId);
         if (!transferRepository.existsById(transferId)) {
             throw new ResourceNotFoundException("Transfer", "id", transferId);
         }
-        return transferHistoryRepository.findByTransferIdOrderByCreatedAtDesc(transferId);
+        return transferHistoryRepository.findByTransferIdWithDetails(transferId).stream()
+                .map(this::convertToHistoryDto)
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -102,6 +108,24 @@ public class TransferServiceImpl implements TransferService {
 
         log.info("Transfer ID: {} status updated to {}", transferId, newStatus);
         return convertToDto(saved);
+    }
+
+    private TransferHistoryDto convertToHistoryDto(TransferHistory history) {
+        TransferHistoryDto.PerformedByDto performedBy = null;
+        if (history.getPerformedBy() != null) {
+            performedBy = TransferHistoryDto.PerformedByDto.builder()
+                    .id(history.getPerformedBy().getId())
+                    .username(history.getPerformedBy().getUsername())
+                    .email(history.getPerformedBy().getEmail())
+                    .build();
+        }
+        return TransferHistoryDto.builder()
+                .id(history.getId())
+                .action(history.getAction())
+                .description(history.getDescription())
+                .performedBy(performedBy)
+                .createdAt(history.getCreatedAt())
+                .build();
     }
 
     private TransferDto convertToDto(Transfer transfer) {

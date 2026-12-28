@@ -17,7 +17,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -41,59 +43,82 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<InventoryDto> getAllInventory() {
         log.info("Fetching all inventory records");
-        return inventoryRepository.findAll().stream()
-                .map(this::convertToDto)
+        Map<Long, Long> storeTotals = loadStoreTotals();
+        Map<Long, Long> warehouseTotals = loadWarehouseTotals();
+        return inventoryRepository.findAllWithDetails().stream()
+                .map(inv -> convertToDto(inv, storeTotals, warehouseTotals))
                 .collect(Collectors.toList());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public InventoryDto getInventoryById(Long id) {
         log.info("Fetching inventory record by ID: {}", id);
-        Inventory inventory = inventoryRepository.findById(id)
+        Inventory inventory = inventoryRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Inventory", "id", id));
-        return convertToDto(inventory);
+        return convertToDto(inventory, loadStoreTotals(), loadWarehouseTotals());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<InventoryDto> getStoreInventory(Long storeId) {
         log.info("Fetching inventory for store ID: {}", storeId);
         // Ensure store exists
         if (!storeRepository.existsById(storeId)) {
             throw new ResourceNotFoundException("Store", "id", storeId);
         }
-        return inventoryRepository.findByStoreId(storeId).stream()
-                .map(this::convertToDto)
+        List<Inventory> items = inventoryRepository.findByStoreIdWithDetails(storeId);
+        long totalStoreStock = items.stream().mapToLong(Inventory::getStockQuantity).sum();
+        Map<Long, Long> storeTotals = Map.of(storeId, totalStoreStock);
+        return items.stream()
+                .map(inv -> convertToDto(inv, storeTotals, Map.of()))
                 .collect(Collectors.toList());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<InventoryDto> getWarehouseInventory(Long warehouseId) {
         log.info("Fetching inventory for warehouse ID: {}", warehouseId);
         // Ensure warehouse exists
         if (!warehouseRepository.existsById(warehouseId)) {
             throw new ResourceNotFoundException("Warehouse", "id", warehouseId);
         }
-        return inventoryRepository.findByWarehouseId(warehouseId).stream()
-                .map(this::convertToDto)
+        List<Inventory> items = inventoryRepository.findByWarehouseIdWithDetails(warehouseId);
+        long totalWarehouseStock = items.stream().mapToLong(Inventory::getStockQuantity).sum();
+        Map<Long, Long> warehouseTotals = Map.of(warehouseId, totalWarehouseStock);
+        return items.stream()
+                .map(inv -> convertToDto(inv, Map.of(), warehouseTotals))
                 .collect(Collectors.toList());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<InventoryDto> getInventoryBySku(String sku) {
         log.info("Fetching inventory for SKU: {}", sku);
-        return inventoryRepository.findByProductSku(sku).stream()
-                .map(this::convertToDto)
+        Map<Long, Long> storeTotals = loadStoreTotals();
+        Map<Long, Long> warehouseTotals = loadWarehouseTotals();
+        return inventoryRepository.findByProductSkuWithDetails(sku).stream()
+                .map(inv -> convertToDto(inv, storeTotals, warehouseTotals))
                 .collect(Collectors.toList());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<InventoryDto> searchInventory(String sku, String productName, String storeName, String warehouseName) {
         log.info("Searching inventory with parameters: SKU: {}, Product: {}, Store: {}, Warehouse: {}", 
                 sku, productName, storeName, warehouseName);
-        return inventoryRepository.searchInventory(sku, productName, storeName, warehouseName).stream()
-                .map(this::convertToDto)
+        Map<Long, Long> storeTotals = loadStoreTotals();
+        Map<Long, Long> warehouseTotals = loadWarehouseTotals();
+        return inventoryRepository.searchInventory(
+                        sku != null ? sku.trim() : "",
+                        productName != null ? productName.trim() : "",
+                        storeName != null ? storeName.trim() : "",
+                        warehouseName != null ? warehouseName.trim() : "")
+                .stream()
+                .map(inv -> convertToDto(inv, storeTotals, warehouseTotals))
                 .collect(Collectors.toList());
     }
 
@@ -143,14 +168,14 @@ public class InventoryServiceImpl implements InventoryService {
 
         Inventory saved = inventoryRepository.save(inventory);
         log.info("Inventory record successfully created. ID: {}", saved.getId());
-        return convertToDto(saved);
+        return convertToDto(saved, loadStoreTotals(), loadWarehouseTotals());
     }
 
     @Override
     @Transactional
     public InventoryDto updateInventory(Long id, UpdateInventoryRequestDto dto) {
         log.info("Updating inventory record ID: {}", id);
-        Inventory inventory = inventoryRepository.findById(id)
+        Inventory inventory = inventoryRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Inventory", "id", id));
 
         if (dto.getStockQuantity() != null) {
@@ -162,7 +187,7 @@ public class InventoryServiceImpl implements InventoryService {
 
         Inventory saved = inventoryRepository.save(inventory);
         log.info("Inventory record successfully updated.");
-        return convertToDto(saved);
+        return convertToDto(saved, loadStoreTotals(), loadWarehouseTotals());
     }
 
     @Override
@@ -175,7 +200,23 @@ public class InventoryServiceImpl implements InventoryService {
         log.info("Inventory record ID: {} successfully deleted.", id);
     }
 
-    private InventoryDto convertToDto(Inventory inventory) {
+    private Map<Long, Long> loadStoreTotals() {
+        Map<Long, Long> totals = new HashMap<>();
+        for (Object[] row : inventoryRepository.sumStockGroupedByStore()) {
+            totals.put((Long) row[0], ((Number) row[1]).longValue());
+        }
+        return totals;
+    }
+
+    private Map<Long, Long> loadWarehouseTotals() {
+        Map<Long, Long> totals = new HashMap<>();
+        for (Object[] row : inventoryRepository.sumStockGroupedByWarehouse()) {
+            totals.put((Long) row[0], ((Number) row[1]).longValue());
+        }
+        return totals;
+    }
+
+    private InventoryDto convertToDto(Inventory inventory, Map<Long, Long> storeTotals, Map<Long, Long> warehouseTotals) {
         int quantity = inventory.getStockQuantity();
         int safetyStock = inventory.getSafetyStock();
         int shortage = Math.max(0, safetyStock - quantity);
@@ -183,14 +224,12 @@ public class InventoryServiceImpl implements InventoryService {
         double price = inventory.getProduct().getPrice();
         double value = quantity * price;
 
-        Double capacityUtilization = 0.0;
+        double capacityUtilization = 0.0;
         if (inventory.isStore() && inventory.getStore().getCapacity() > 0) {
-            double totalStoreStock = inventoryRepository.findByStoreId(inventory.getStore().getId())
-                    .stream().mapToInt(Inventory::getStockQuantity).sum();
+            long totalStoreStock = storeTotals.getOrDefault(inventory.getStore().getId(), 0L);
             capacityUtilization = (totalStoreStock / inventory.getStore().getCapacity()) * 100.0;
         } else if (inventory.isWarehouse() && inventory.getWarehouse().getCapacity() > 0) {
-            double totalWarehouseStock = inventoryRepository.findByWarehouseId(inventory.getWarehouse().getId())
-                    .stream().mapToInt(Inventory::getStockQuantity).sum();
+            long totalWarehouseStock = warehouseTotals.getOrDefault(inventory.getWarehouse().getId(), 0L);
             capacityUtilization = (totalWarehouseStock / inventory.getWarehouse().getCapacity()) * 100.0;
         }
 

@@ -6,6 +6,7 @@ import com.networkiq.repository.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 @Service
@@ -17,21 +18,25 @@ public class DashboardServiceImpl implements DashboardService {
     private final ProductRepository productRepository;
     private final InventoryRepository inventoryRepository;
     private final TransferRecommendationRepository recommendationRepository;
+    private final DemandForecastRepository demandForecastRepository;
 
     @Autowired
     public DashboardServiceImpl(StoreRepository storeRepository,
                                 WarehouseRepository warehouseRepository,
                                 ProductRepository productRepository,
                                 InventoryRepository inventoryRepository,
-                                TransferRecommendationRepository recommendationRepository) {
+                                TransferRecommendationRepository recommendationRepository,
+                                DemandForecastRepository demandForecastRepository) {
         this.storeRepository = storeRepository;
         this.warehouseRepository = warehouseRepository;
         this.productRepository = productRepository;
         this.inventoryRepository = inventoryRepository;
         this.recommendationRepository = recommendationRepository;
+        this.demandForecastRepository = demandForecastRepository;
     }
 
     @Override
+    @Transactional(readOnly = true)
     public DashboardMetricsDto getMetrics() {
         log.info("Calculating dashboard metrics...");
         long totalStores = storeRepository.count();
@@ -39,7 +44,7 @@ public class DashboardServiceImpl implements DashboardService {
         long totalSkus = productRepository.count();
         double totalInventoryValue = inventoryRepository.calculateTotalInventoryValue();
         int totalCurrentStock = inventoryRepository.calculateTotalCurrentStock();
-        int totalForecastedDemand = 0; // Will be set in demand forecasting module
+        int totalForecastedDemand = demandForecastRepository.calculateTotalForecastedDemand();
         
         // Shortage and Excess calculation
         List<Inventory> allInventory = inventoryRepository.findAll();

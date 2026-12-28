@@ -45,17 +45,19 @@ public class ForecastServiceImpl implements ForecastService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ForecastDto> getAllForecasts() {
         log.info("Fetching all forecasts");
-        return forecastRepository.findAll().stream()
+        return forecastRepository.findAllWithDetails().stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ForecastDto> getForecastForStoreAndProduct(Long storeId, Long productId) {
         log.info("Fetching forecasts for store: {} and product: {}", storeId, productId);
-        return forecastRepository.findAll().stream()
+        return forecastRepository.findAllWithDetails().stream()
                 .filter(f -> f.getStore().getId().equals(storeId) && f.getProduct().getId().equals(productId))
                 .map(this::convertToDto)
                 .collect(Collectors.toList());

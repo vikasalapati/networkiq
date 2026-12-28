@@ -15,6 +15,9 @@ public interface DemandForecastRepository extends JpaRepository<DemandForecast, 
     List<DemandForecast> findByStoreAndProduct(Store store, Product product);
     Optional<DemandForecast> findByStoreAndProductAndForecastDate(Store store, Product product, LocalDate date);
     
+    @Query("SELECT f FROM DemandForecast f JOIN FETCH f.store JOIN FETCH f.product ORDER BY f.forecastDate ASC")
+    List<DemandForecast> findAllWithDetails();
+
     @Query("SELECT COALESCE(SUM(f.quantity), 0) FROM DemandForecast f")
     Integer calculateTotalForecastedDemand();
 }

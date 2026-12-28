@@ -16,7 +16,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -57,17 +59,19 @@ public class RecommendationServiceImpl implements RecommendationService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<RecommendationDto> getAllRecommendations() {
         log.info("Fetching all recommendations");
-        return recommendationRepository.findAll().stream()
+        return recommendationRepository.findAllWithDetails().stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<RecommendationDto> getPendingRecommendations() {
         log.info("Fetching all pending recommendations");
-        return recommendationRepository.findByStatus(RecommendationStatus.PENDING).stream()
+        return recommendationRepository.findByStatusWithDetails(RecommendationStatus.PENDING).stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
@@ -206,7 +210,19 @@ public class RecommendationServiceImpl implements RecommendationService {
 
     private void runHeuristicOptimization() {
         log.info("Running heuristic optimizer engine matching shortages with surplus stocks...");
+        // Clear previous pending recommendations to avoid duplicates
+        List<TransferRecommendation> existingPending = recommendationRepository.findByStatus(RecommendationStatus.PENDING);
+        if (!existingPending.isEmpty()) {
+            recommendationRepository.deleteAll(existingPending);
+        }
+
         List<Inventory> allInventory = inventoryRepository.findAll();
+        // Track available/needed quantities in memory so managed Inventory entities are NOT mutated before approval
+        Map<Long, Integer> remainingQty = new HashMap<>();
+        for (Inventory inv : allInventory) {
+            remainingQty.put(inv.getId(), inv.getStockQuantity());
+        }
+
         List<Inventory> shortages = allInventory.stream()
                 .filter(i -> i.getStockQuantity() < i.getSafetyStock())
                 .collect(Collectors.toList());
@@ -217,8 +233,10 @@ public class RecommendationServiceImpl implements RecommendationService {
         for (Inventory shortInv : shortages) {
             for (Inventory surplusInv : surplus) {
                 if (shortInv.getProduct().getId().equals(surplusInv.getProduct().getId())) {
-                    int shortageQty = shortInv.getSafetyStock() - shortInv.getStockQuantity();
-                    int surplusQty = surplusInv.getStockQuantity() - surplusInv.getSafetyStock();
+                    int currentShort = remainingQty.get(shortInv.getId());
+                    int currentSurplus = remainingQty.get(surplusInv.getId());
+                    int shortageQty = shortInv.getSafetyStock() - currentShort;
+                    int surplusQty = currentSurplus - surplusInv.getSafetyStock();
                     int transferQty = Math.min(shortageQty, surplusQty);
 
                     if (transferQty > 0) {
@@ -229,7 +247,7 @@ public class RecommendationServiceImpl implements RecommendationService {
 
                         double distance = calculateDistance(lat1, lon1, lat2, lon2);
                         double weight = shortInv.getProduct().getWeight();
-                        double transferCost = distance * weight * 0.15;
+                        double transferCost = distance * weight * transferQty * 0.15;
                         double expectedProfit = (transferQty * shortInv.getProduct().getPrice() * 0.3) - transferCost;
                         double holdingCostSaved = transferQty * shortInv.getProduct().getHoldingCost() * 4.5;
                         double deliveryImprovement = distance / 80.0;
@@ -257,8 +275,8 @@ public class RecommendationServiceImpl implements RecommendationService {
                                         "}")
                                 .build());
 
-                        surplusInv.setStockQuantity(surplusInv.getStockQuantity() - transferQty);
-                        shortInv.setStockQuantity(shortInv.getStockQuantity() + transferQty);
+                        remainingQty.put(surplusInv.getId(), currentSurplus - transferQty);
+                        remainingQty.put(shortInv.getId(), currentShort + transferQty);
                         break;
                     }
                 }
@@ -271,6 +289,7 @@ public class RecommendationServiceImpl implements RecommendationService {
         double theta = lon1 - lon2;
         double dist = Math.sin(Math.toRadians(lat1)) * Math.sin(Math.toRadians(lat2))
                 + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.cos(Math.toRadians(theta));
+        dist = Math.max(-1.0, Math.min(1.0, dist));
         dist = Math.acos(dist);
         dist = Math.toDegrees(dist);
         dist = dist * 60 * 1.1515 * 1.609344;

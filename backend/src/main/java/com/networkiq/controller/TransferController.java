@@ -1,7 +1,7 @@
 package com.networkiq.controller;
 
 import com.networkiq.dto.TransferDto;
-import com.networkiq.model.TransferHistory;
+import com.networkiq.dto.TransferHistoryDto;
 import com.networkiq.service.TransferService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,9 +42,9 @@ public class TransferController {
 
     @GetMapping("/{id}/history")
     @Operation(summary = "Get audit logs trail for a specific transfer", description = "Fetch chronological transaction logs showing who moved stock and when.")
-    public ResponseEntity<List<TransferHistory>> getTransferHistory(@PathVariable Long id) {
+    public ResponseEntity<List<TransferHistoryDto>> getTransferHistory(@PathVariable Long id) {
         log.info("REST request to fetch history for transfer ID: {}", id);
-        List<TransferHistory> history = transferService.getTransferHistory(id);
+        List<TransferHistoryDto> history = transferService.getTransferHistory(id);
         return ResponseEntity.ok(history);
     }
 
