@@ -4,6 +4,7 @@ import logging
 import datetime
 import math
 from typing import TypedDict, List, Dict, Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sqlalchemy import create_engine, text
 from langgraph.graph import StateGraph, END
 
@@ -11,14 +12,21 @@ from langgraph.graph import StateGraph, END
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("Multi-Agent-Core")
 
+def _normalize_db_url(raw_url: str) -> str:
+    if raw_url.startswith("postgres://"):
+        raw_url = "postgresql+psycopg2://" + raw_url[len("postgres://"):]
+    elif raw_url.startswith("postgresql://"):
+        raw_url = "postgresql+psycopg2://" + raw_url[len("postgresql://"):]
+    parts = urlsplit(raw_url)
+    query_items = [(k, v) for k, v in parse_qsl(parts.query) if k != "channel_binding"]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment))
+
 # Database URL
-DB_URL = (
+DB_URL = _normalize_db_url(
     os.getenv("DATABASE_URL")
     or os.getenv("POSTGRES_URL")
-    or "postgresql://postgres:postgres@localhost:5432/networkiq"
+    or "postgresql+psycopg2://postgres:postgres@localhost:5432/networkiq"
 )
-if DB_URL.startswith("postgres://"):
-    DB_URL = DB_URL.replace("postgres://", "postgresql://", 1)
 
 _engine = None
 

@@ -2,6 +2,7 @@ import os
 import pickle
 import logging
 import datetime
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import numpy as np
 import pandas as pd
 from sqlalchemy import create_engine, text
@@ -12,14 +13,21 @@ from sklearn.linear_model import LinearRegression
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ML-Forecaster")
 
+def _normalize_db_url(raw_url: str) -> str:
+    if raw_url.startswith("postgres://"):
+        raw_url = "postgresql+psycopg2://" + raw_url[len("postgres://"):]
+    elif raw_url.startswith("postgresql://"):
+        raw_url = "postgresql+psycopg2://" + raw_url[len("postgresql://"):]
+    parts = urlsplit(raw_url)
+    query_items = [(k, v) for k, v in parse_qsl(parts.query) if k != "channel_binding"]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment))
+
 # DB Configuration
-DB_URL = (
+DB_URL = _normalize_db_url(
     os.getenv("DATABASE_URL")
     or os.getenv("POSTGRES_URL")
-    or "postgresql://postgres:postgres@localhost:5432/networkiq"
+    or "postgresql+psycopg2://postgres:postgres@localhost:5432/networkiq"
 )
-if DB_URL.startswith("postgres://"):
-    DB_URL = DB_URL.replace("postgres://", "postgresql://", 1)
 MODEL_DIR = os.getenv("MODEL_DIR", "/tmp/models" if os.getenv("VERCEL") else "models")
 
 # Ensure models directory exists
