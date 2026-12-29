@@ -42,6 +42,10 @@ export const logOutUser = () => {
   localStorage.removeItem('username');
   localStorage.removeItem('email');
   localStorage.removeItem('role');
+  localStorage.removeItem('assignedStoreId');
+  localStorage.removeItem('assignedStoreName');
+  localStorage.removeItem('assignedWarehouseId');
+  localStorage.removeItem('assignedWarehouseName');
   if (window.location.pathname !== '/login') {
     window.location.href = '/login';
   }

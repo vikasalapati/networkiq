@@ -13,6 +13,7 @@ const Settings = () => {
   const username = localStorage.getItem('username') || 'Planner';
   const email = localStorage.getItem('email') || 'planner@networkiq.com';
   const role = localStorage.getItem('role') || 'ROLE_PLANNER';
+  const assignedLocation = localStorage.getItem('assignedWarehouseName') || localStorage.getItem('assignedStoreName') || 'All Locations (Global)';
   const friendlyRole = role.replace('ROLE_', '');
   const apiOrigin = api.defaults.baseURL || window.location.origin;
 
@@ -73,6 +74,7 @@ const Settings = () => {
             <div>
               <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider block">Granted Authority</span>
               <span className="text-xs font-bold text-indigo-400 block mt-0.5">{friendlyRole}</span>
+              <span className="text-[10px] text-cyan-400 block mt-0.5">{assignedLocation}</span>
             </div>
           </div>
         </div>

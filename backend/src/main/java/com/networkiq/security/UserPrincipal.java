@@ -24,6 +24,10 @@ public class UserPrincipal implements UserDetails {
     private String password;
     
     private String role;
+    private Long assignedStoreId;
+    private String assignedStoreName;
+    private Long assignedWarehouseId;
+    private String assignedWarehouseName;
     private Collection<? extends GrantedAuthority> authorities;
 
     public static UserPrincipal create(User user) {
@@ -31,12 +35,21 @@ public class UserPrincipal implements UserDetails {
                 new SimpleGrantedAuthority(user.getRole().name())
         );
 
+        Long storeId = user.getAssignedStore() != null ? user.getAssignedStore().getId() : null;
+        String storeName = user.getAssignedStore() != null ? user.getAssignedStore().getName() : null;
+        Long warehouseId = user.getAssignedWarehouse() != null ? user.getAssignedWarehouse().getId() : null;
+        String warehouseName = user.getAssignedWarehouse() != null ? user.getAssignedWarehouse().getName() : null;
+
         return new UserPrincipal(
                 user.getId(),
                 user.getUsername(),
                 user.getEmail(),
                 user.getPassword(),
                 user.getRole().name(),
+                storeId,
+                storeName,
+                warehouseId,
+                warehouseName,
                 authorities
         );
     }

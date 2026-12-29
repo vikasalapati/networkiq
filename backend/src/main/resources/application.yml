@@ -55,6 +55,10 @@ seed:
     password: ${SEED_ADMIN_PASSWORD:admin123}
   planner:
     password: ${SEED_PLANNER_PASSWORD:planner123}
+  west-manager:
+    password: ${SEED_WEST_MANAGER_PASSWORD:west123}
+  north-manager:
+    password: ${SEED_NORTH_MANAGER_PASSWORD:north123}
 
 # JWT Settings
 security:

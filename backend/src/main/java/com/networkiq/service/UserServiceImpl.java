@@ -4,9 +4,14 @@ import com.networkiq.dto.LoginRequest;
 import com.networkiq.dto.LoginResponse;
 import com.networkiq.dto.RegisterRequest;
 import com.networkiq.exception.BadRequestException;
+import com.networkiq.exception.ResourceNotFoundException;
 import com.networkiq.model.Role;
+import com.networkiq.model.Store;
 import com.networkiq.model.User;
+import com.networkiq.model.Warehouse;
+import com.networkiq.repository.StoreRepository;
 import com.networkiq.repository.UserRepository;
+import com.networkiq.repository.WarehouseRepository;
 import com.networkiq.security.JwtTokenProvider;
 import com.networkiq.security.UserPrincipal;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +35,8 @@ public class UserServiceImpl implements UserService {
 
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
+    private final StoreRepository storeRepository;
+    private final WarehouseRepository warehouseRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
 
@@ -39,13 +46,23 @@ public class UserServiceImpl implements UserService {
     @Value("${seed.planner.password:planner123}")
     private String seedPlannerPassword;
 
+    @Value("${seed.west-manager.password:west123}")
+    private String seedWestManagerPassword;
+
+    @Value("${seed.north-manager.password:north123}")
+    private String seedNorthManagerPassword;
+
     @Autowired
     public UserServiceImpl(AuthenticationManager authenticationManager,
                            UserRepository userRepository,
+                           StoreRepository storeRepository,
+                           WarehouseRepository warehouseRepository,
                            PasswordEncoder passwordEncoder,
                            JwtTokenProvider tokenProvider) {
         this.authenticationManager = authenticationManager;
         this.userRepository = userRepository;
+        this.storeRepository = storeRepository;
+        this.warehouseRepository = warehouseRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
     }
@@ -72,6 +89,10 @@ public class UserServiceImpl implements UserService {
                 .username(userPrincipal.getUsername())
                 .email(userPrincipal.getEmail())
                 .role(userPrincipal.getRole())
+                .assignedStoreId(userPrincipal.getAssignedStoreId())
+                .assignedStoreName(userPrincipal.getAssignedStoreName())
+                .assignedWarehouseId(userPrincipal.getAssignedWarehouseId())
+                .assignedWarehouseName(userPrincipal.getAssignedWarehouseName())
                 .build();
     }
 
@@ -98,11 +119,26 @@ public class UserServiceImpl implements UserService {
             }
         }
 
+        if (registerRequest.getAssignedStoreId() != null && registerRequest.getAssignedWarehouseId() != null) {
+            throw new BadRequestException("A manager can be assigned to either a Store or a Warehouse, not both.");
+        }
+
+        Store assignedStore = registerRequest.getAssignedStoreId() != null
+                ? storeRepository.findById(registerRequest.getAssignedStoreId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Store", "id", registerRequest.getAssignedStoreId()))
+                : null;
+        Warehouse assignedWarehouse = registerRequest.getAssignedWarehouseId() != null
+                ? warehouseRepository.findById(registerRequest.getAssignedWarehouseId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Warehouse", "id", registerRequest.getAssignedWarehouseId()))
+                : null;
+
         User user = User.builder()
                 .username(username)
                 .email(email)
                 .password(passwordEncoder.encode(registerRequest.getPassword()))
                 .role(userRole)
+                .assignedStore(assignedStore)
+                .assignedWarehouse(assignedWarehouse)
                 .build();
 
         return userRepository.save(user);
@@ -111,21 +147,45 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional
     public void seedAdminUser() {
-        ensureSeedUser("admin", "admin@networkiq.com", seedAdminPassword, Role.ROLE_ADMIN);
+        ensureSeedUser("admin", "admin@networkiq.com", seedAdminPassword, Role.ROLE_ADMIN, null);
     }
 
     @Override
     @Transactional
     public void seedDefaultUsers() {
-        ensureSeedUser("admin", "admin@networkiq.com", seedAdminPassword, Role.ROLE_ADMIN);
-        ensureSeedUser("planner", "planner@networkiq.com", seedPlannerPassword, Role.ROLE_PLANNER);
+        ensureSeedUser("admin", "admin@networkiq.com", seedAdminPassword, Role.ROLE_ADMIN, null);
+        ensureSeedUser("planner", "planner@networkiq.com", seedPlannerPassword, Role.ROLE_PLANNER, null);
+
+        Warehouse westHub = findWarehouseByNameOrId("West Logistics Hub", 1L);
+        Warehouse northHub = findWarehouseByNameOrId("North Logistics Hub", 2L);
+        if (westHub != null) {
+            ensureSeedUser("west_mgr", "west.manager@networkiq.com", seedWestManagerPassword, Role.ROLE_PLANNER, westHub);
+        }
+        if (northHub != null) {
+            ensureSeedUser("north_mgr", "north.manager@networkiq.com", seedNorthManagerPassword, Role.ROLE_PLANNER, northHub);
+        }
     }
 
-    private void ensureSeedUser(String username, String email, String rawPassword, Role role) {
+    private Warehouse findWarehouseByNameOrId(String name, Long fallbackId) {
+        return warehouseRepository.findAll().stream()
+                .filter(w -> name.equalsIgnoreCase(w.getName()))
+                .findFirst()
+                .orElseGet(() -> warehouseRepository.findById(fallbackId).orElse(null));
+    }
+
+    private void ensureSeedUser(String username, String email, String rawPassword, Role role, Warehouse warehouse) {
         userRepository.findByUsername(username).ifPresentOrElse(existing -> {
+            boolean dirty = false;
             if (LEGACY_PLACEHOLDER_HASH.equals(existing.getPassword())) {
                 log.info("Repairing legacy placeholder password hash for seeded user: {}", username);
                 existing.setPassword(passwordEncoder.encode(rawPassword));
+                dirty = true;
+            }
+            if (warehouse != null && existing.getAssignedWarehouse() == null && existing.getAssignedStore() == null) {
+                existing.setAssignedWarehouse(warehouse);
+                dirty = true;
+            }
+            if (dirty) {
                 userRepository.save(existing);
             } else {
                 log.debug("Seeded user '{}' already exists with a valid password hash.", username);
@@ -137,6 +197,7 @@ public class UserServiceImpl implements UserService {
                     .email(email)
                     .password(passwordEncoder.encode(rawPassword))
                     .role(role)
+                    .assignedWarehouse(warehouse)
                     .build();
             userRepository.save(user);
             log.info("Default user '{}' successfully seeded.", username);

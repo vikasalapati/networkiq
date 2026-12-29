@@ -24,4 +24,7 @@ public class RegisterRequest {
     private String password;
 
     private String role; // e.g. "ROLE_PLANNER" or "ROLE_ADMIN"
+
+    private Long assignedStoreId;
+    private Long assignedWarehouseId;
 }

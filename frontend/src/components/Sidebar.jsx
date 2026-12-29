@@ -16,6 +16,7 @@ import { logOutUser } from '../api';
 const Sidebar = () => {
   const username = localStorage.getItem('username') || 'User';
   const role = localStorage.getItem('role') || 'ROLE_PLANNER';
+  const assignedLocation = localStorage.getItem('assignedWarehouseName') || localStorage.getItem('assignedStoreName') || '';
   const friendlyRole = role.replace('ROLE_', '');
 
   const menuItems = [
@@ -69,9 +70,14 @@ const Sidebar = () => {
         <div className="flex items-center justify-between p-2 rounded-lg mb-2">
           <div className="truncate pr-2">
             <p className="text-sm font-semibold text-slate-200 truncate">{username}</p>
-            <p className="text-[10px] text-indigo-400 font-bold uppercase tracking-wider mt-0.5">
+            <p className="text-[10px] text-indigo-400 font-bold uppercase tracking-wider mt-0.5 truncate">
               {friendlyRole}
             </p>
+            {assignedLocation && (
+              <p className="text-[10px] text-cyan-400 truncate mt-0.5">
+                {assignedLocation}
+              </p>
+            )}
           </div>
           <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping"></span>
         </div>

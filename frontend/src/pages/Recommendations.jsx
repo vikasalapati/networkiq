@@ -15,9 +15,11 @@ import {
   Percent,
   Edit3,
   Send,
-  User
+  User,
+  Lock
 } from 'lucide-react';
 import api from '../api';
+import RequestStockModal from '../components/RequestStockModal';
 
 const parseReasoning = (raw) => {
   if (!raw) return {};
@@ -47,6 +49,23 @@ const Recommendations = () => {
   const [editQty, setEditQty] = useState('');
   const [decisionNote, setDecisionNote] = useState('');
   const [denyingId, setDenyingId] = useState(null);
+  const [showRequestModal, setShowRequestModal] = useState(false);
+
+  const userRole = localStorage.getItem('role') || 'ROLE_PLANNER';
+  const assignedWarehouseId = localStorage.getItem('assignedWarehouseId');
+  const assignedStoreId = localStorage.getItem('assignedStoreId');
+  const isAssignedManager = userRole !== 'ROLE_ADMIN' && Boolean(assignedWarehouseId || assignedStoreId);
+
+  const canDecide = (rec) => {
+    if (!isAssignedManager) return true;
+    if (assignedWarehouseId && rec.sourceWarehouseId && String(rec.sourceWarehouseId) === String(assignedWarehouseId)) {
+      return true;
+    }
+    if (assignedStoreId && rec.sourceStoreId && String(rec.sourceStoreId) === String(assignedStoreId)) {
+      return true;
+    }
+    return false;
+  };
 
   const fetchRecommendations = async (mode = viewMode) => {
     setLoading(true);
@@ -147,10 +166,17 @@ const Recommendations = () => {
           </p>
         </div>
         
-        <div className="flex items-center space-x-4">
+        <div className="flex flex-wrap items-center gap-3">
           {statusMessage && (
             <span className={`text-xs font-semibold ${statusType === 'error' ? 'text-red-400' : 'text-emerald-400'}`}>{statusMessage}</span>
           )}
+          <button
+            onClick={() => setShowRequestModal(true)}
+            className="flex items-center space-x-1.5 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-100 font-bold rounded-xl text-xs transition-all active:scale-[0.97] shadow-lg shadow-cyan-600/10"
+          >
+            <Send size={14} />
+            <span>Request Stock</span>
+          </button>
           <button
             onClick={handleOptimize}
             disabled={optimizing}
@@ -347,6 +373,13 @@ const Recommendations = () => {
                   <div className="flex lg:flex-col sm:flex-row items-center gap-2 lg:w-44 justify-end">
                     {!isPending ? (
                       <span className="text-[11px] text-slate-500 italic">Decision recorded</span>
+                    ) : !canDecide(rec) ? (
+                      <div className="w-full p-2.5 bg-slate-900/60 border border-slate-800 rounded-xl text-center space-y-1">
+                        <Lock size={13} className="text-slate-500 mx-auto" />
+                        <span className="text-[10px] text-slate-400 block leading-snug">
+                          Awaiting <b className="text-slate-300">{source}</b> manager or Admin
+                        </span>
+                      </div>
                     ) : isEditing ? (
                       <div className="w-full space-y-2">
                         <input
@@ -478,6 +511,11 @@ const Recommendations = () => {
           })
         )}
       </div>
+      <RequestStockModal
+        open={showRequestModal}
+        onClose={() => setShowRequestModal(false)}
+        onSuccess={() => fetchRecommendations(viewMode)}
+      />
     </div>
   );
 };

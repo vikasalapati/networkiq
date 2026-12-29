@@ -40,6 +40,16 @@ public class User {
     @Column(nullable = false)
     private Role role;
 
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_store_id")
+    private Store assignedStore;
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_warehouse_id")
+    private Warehouse assignedWarehouse;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

@@ -3,7 +3,7 @@ import json
 import logging
 import datetime
 import math
-from typing import TypedDict, List, Dict, Any
+from typing import Annotated, TypedDict, List, Dict, Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sqlalchemy import create_engine, text
 from langgraph.graph import StateGraph, END
@@ -54,6 +54,12 @@ def calculate_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> fl
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
     return R * c
 
+def merge_reasoning(left: Dict[str, str], right: Dict[str, str]) -> Dict[str, str]:
+    merged = dict(left) if left else {}
+    if right:
+        merged.update(right)
+    return merged
+
 # 1. State Definition
 class AgentState(TypedDict):
     # Base Data loaded from DB
@@ -72,8 +78,8 @@ class AgentState(TypedDict):
     costed_proposals: List[Dict[str, Any]]
     final_recommendations: List[Dict[str, Any]]
     
-    # Agent logs
-    reasoning: Dict[str, str]             # Agent Name -> Reasoning Log
+    # Agent logs (merged across LangGraph nodes instead of overwriting)
+    reasoning: Annotated[Dict[str, str], merge_reasoning]  # Agent Name -> Reasoning Log
 
 # 2. Agent Node: Demand Agent
 def demand_agent_node(state: AgentState) -> Dict[str, Any]:

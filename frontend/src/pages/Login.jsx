@@ -9,6 +9,8 @@ const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('ROLE_PLANNER');
+  const [assignedLocationKey, setAssignedLocationKey] = useState('');
+  const [locations, setLocations] = useState({ stores: [], warehouses: [] });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
@@ -22,6 +24,16 @@ const Login = () => {
       navigate('/');
     }
   }, [navigate]);
+
+  useEffect(() => {
+    if (!isRegistering) return;
+    api.get('/api/locations')
+      .then((res) => setLocations({
+        stores: res.data?.stores || [],
+        warehouses: res.data?.warehouses || []
+      }))
+      .catch(() => {});
+  }, [isRegistering]);
 
   useEffect(() => {
     if (!loading) {
@@ -99,6 +111,20 @@ const Login = () => {
       localStorage.setItem('username', response.data.username);
       localStorage.setItem('email', userEmail);
       localStorage.setItem('role', userRole);
+      if (response.data.assignedStoreId) {
+        localStorage.setItem('assignedStoreId', String(response.data.assignedStoreId));
+        localStorage.setItem('assignedStoreName', response.data.assignedStoreName || '');
+      } else {
+        localStorage.removeItem('assignedStoreId');
+        localStorage.removeItem('assignedStoreName');
+      }
+      if (response.data.assignedWarehouseId) {
+        localStorage.setItem('assignedWarehouseId', String(response.data.assignedWarehouseId));
+        localStorage.setItem('assignedWarehouseName', response.data.assignedWarehouseName || '');
+      } else {
+        localStorage.removeItem('assignedWarehouseId');
+        localStorage.removeItem('assignedWarehouseName');
+      }
 
       navigate('/');
     } catch (err) {
@@ -119,17 +145,21 @@ const Login = () => {
     const trimmedEmail = email.trim().toLowerCase();
 
     try {
+      const [locType, locId] = assignedLocationKey ? assignedLocationKey.split(':') : ['', ''];
       await api.post('/api/auth/register', {
         username: trimmedUsername,
         email: trimmedEmail,
         password,
         role,
+        assignedStoreId: locType === 'store' ? parseInt(locId, 10) : null,
+        assignedWarehouseId: locType === 'warehouse' ? parseInt(locId, 10) : null
       });
       setSuccess('Account registered successfully! You can now sign in with your username or email.');
       setUsername(trimmedUsername);
       setEmail(trimmedEmail);
       setIsRegistering(false);
       setPassword('');
+      setAssignedLocationKey('');
     } catch (err) {
       console.error(err);
       setError(formatAuthError(err, 'register'));
@@ -144,6 +174,12 @@ const Login = () => {
     if (userType === 'admin') {
       setUsername('admin');
       setPassword('admin123');
+    } else if (userType === 'west_mgr') {
+      setUsername('west_mgr');
+      setPassword('west123');
+    } else if (userType === 'north_mgr') {
+      setUsername('north_mgr');
+      setPassword('north123');
     } else {
       setUsername('planner');
       setPassword('planner123');
@@ -260,10 +296,39 @@ const Login = () => {
                 onChange={(e) => setRole(e.target.value)}
                 className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 outline-none focus:border-indigo-500 text-xs"
               >
-                <option value="ROLE_PLANNER">Retail Planner</option>
+                <option value="ROLE_PLANNER">Retail / Warehouse Manager</option>
                 <option value="ROLE_ADMIN">System Administrator</option>
               </select>
             </div>
+
+            {role !== 'ROLE_ADMIN' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
+                  Assigned Warehouse / Store (Optional)
+                </label>
+                <select
+                  value={assignedLocationKey}
+                  onChange={(e) => setAssignedLocationKey(e.target.value)}
+                  className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 outline-none focus:border-indigo-500 text-xs"
+                >
+                  <option value="">All Locations (Global Planner)</option>
+                  {locations.warehouses.length > 0 && (
+                    <optgroup label="Warehouses">
+                      {locations.warehouses.map((w) => (
+                        <option key={`warehouse:${w.id}`} value={`warehouse:${w.id}`}>{w.name} ({w.city})</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {locations.stores.length > 0 && (
+                    <optgroup label="Retail Stores">
+                      {locations.stores.map((s) => (
+                        <option key={`store:${s.id}`} value={`store:${s.id}`}>{s.name} ({s.city})</option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+            )}
 
             <button
               type="submit"
@@ -347,7 +412,7 @@ const Login = () => {
           <p className="text-[10px] text-slate-500 uppercase tracking-wider text-center mb-2.5">
             Quick-fill seed credentials
           </p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               onClick={() => prefillCredentials('admin')}
               className="py-1.5 bg-slate-900/60 hover:bg-indigo-600/10 border border-slate-800 hover:border-indigo-500/40 text-slate-400 hover:text-indigo-400 rounded-lg text-[10px] font-medium transition-all"
@@ -358,7 +423,19 @@ const Login = () => {
               onClick={() => prefillCredentials('planner')}
               className="py-1.5 bg-slate-900/60 hover:bg-purple-600/10 border border-slate-800 hover:border-purple-500/40 text-slate-400 hover:text-purple-400 rounded-lg text-[10px] font-medium transition-all"
             >
-              Retail Planner
+              Global Planner
+            </button>
+            <button
+              onClick={() => prefillCredentials('west_mgr')}
+              className="py-1.5 bg-slate-900/60 hover:bg-cyan-600/10 border border-slate-800 hover:border-cyan-500/40 text-slate-400 hover:text-cyan-400 rounded-lg text-[10px] font-medium transition-all"
+            >
+              West Hub Manager
+            </button>
+            <button
+              onClick={() => prefillCredentials('north_mgr')}
+              className="py-1.5 bg-slate-900/60 hover:bg-emerald-600/10 border border-slate-800 hover:border-emerald-500/40 text-slate-400 hover:text-emerald-400 rounded-lg text-[10px] font-medium transition-all"
+            >
+              North Hub Manager
             </button>
           </div>
           <div className="mt-4 text-center space-y-2">

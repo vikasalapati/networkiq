@@ -14,4 +14,8 @@ public class LoginResponse {
     private String username;
     private String email;
     private String role;
+    private Long assignedStoreId;
+    private String assignedStoreName;
+    private Long assignedWarehouseId;
+    private String assignedWarehouseName;
 }

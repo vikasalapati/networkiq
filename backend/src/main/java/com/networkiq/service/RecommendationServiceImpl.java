@@ -15,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
@@ -199,6 +200,22 @@ public class RecommendationServiceImpl implements RecommendationService {
 
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "username", username));
+
+        // Enforce per-warehouse / per-store approval ownership for assigned managers
+        if (user.getRole() != Role.ROLE_ADMIN && (user.getAssignedWarehouse() != null || user.getAssignedStore() != null)) {
+            boolean matchesSourceWarehouse = user.getAssignedWarehouse() != null
+                    && rec.getSourceWarehouse() != null
+                    && user.getAssignedWarehouse().getId().equals(rec.getSourceWarehouse().getId());
+            boolean matchesSourceStore = user.getAssignedStore() != null
+                    && rec.getSourceStore() != null
+                    && user.getAssignedStore().getId().equals(rec.getSourceStore().getId());
+            if (!matchesSourceWarehouse && !matchesSourceStore) {
+                String sourceName = rec.getSourceWarehouse() != null
+                        ? rec.getSourceWarehouse().getName()
+                        : (rec.getSourceStore() != null ? rec.getSourceStore().getName() : "source location");
+                throw new AccessDeniedException("Only " + sourceName + "'s manager or a System Admin can approve or deny this request.");
+            }
+        }
 
         RecommendationStatus newStatus;
         try {

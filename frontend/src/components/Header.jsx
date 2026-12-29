@@ -5,6 +5,7 @@ import { ShieldCheck, Activity, Bell } from 'lucide-react';
 const Header = () => {
   const location = useLocation();
   const role = localStorage.getItem('role') || 'ROLE_PLANNER';
+  const assignedLocation = localStorage.getItem('assignedWarehouseName') || localStorage.getItem('assignedStoreName') || '';
   const friendlyRole = role.replace('ROLE_', '');
 
   const getPageTitle = (path) => {
@@ -40,7 +41,7 @@ const Header = () => {
         {/* Security Role Badge */}
         <div className="flex items-center space-x-1.5 px-3 py-1 bg-indigo-500/10 border border-indigo-500/30 rounded-full text-[11px] font-semibold text-indigo-400">
           <ShieldCheck size={12} />
-          <span>Auth: {friendlyRole}</span>
+          <span>Auth: {friendlyRole}{assignedLocation ? ` · ${assignedLocation}` : ''}</span>
         </div>
 
         {/* Notification Icon */}
