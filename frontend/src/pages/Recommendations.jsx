@@ -13,9 +13,22 @@ import {
   ChevronUp, 
   MessageSquare,
   Percent,
-  Edit3
+  Edit3,
+  Send,
+  User
 } from 'lucide-react';
 import api from '../api';
+
+const parseReasoning = (raw) => {
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+};
+
+const isManualRec = (rec) => parseReasoning(rec.reasoning).requestType === 'MANUAL';
 
 const Recommendations = () => {
   const [recommendations, setRecommendations] = useState([]);
@@ -23,28 +36,36 @@ const Recommendations = () => {
   const [optimizing, setOptimizing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [statusType, setStatusType] = useState('success');
+  const [viewMode, setViewMode] = useState('PENDING'); // PENDING | ALL
+  const [typeFilter, setTypeFilter] = useState('ALL'); // ALL | MANUAL | AI
   
   // Expand logs state
   const [expandedId, setExpandedId] = useState(null);
 
-  // Modification inline state
+  // Modification / decision note inline state
   const [editingId, setEditingId] = useState(null);
   const [editQty, setEditQty] = useState('');
+  const [decisionNote, setDecisionNote] = useState('');
+  const [denyingId, setDenyingId] = useState(null);
 
-  const fetchRecommendations = async () => {
+  const fetchRecommendations = async (mode = viewMode) => {
+    setLoading(true);
     try {
-      const response = await api.get('/api/recommendations/pending');
+      const endpoint = mode === 'ALL' ? '/api/recommendations' : '/api/recommendations/pending';
+      const response = await api.get(endpoint);
       setRecommendations(response.data);
     } catch (err) {
       console.error('Failed to fetch recommendations:', err);
+      setStatusType('error');
+      setStatusMessage(err.response?.data?.message || 'Failed to load recommendations.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchRecommendations();
-  }, []);
+    fetchRecommendations(viewMode);
+  }, [viewMode]);
 
   const handleOptimize = async () => {
     setOptimizing(true);
@@ -53,7 +74,7 @@ const Recommendations = () => {
       const res = await api.post('/api/recommendations/trigger');
       setStatusType('success');
       setStatusMessage(res.data.message || 'Optimization run completed successfully!');
-      fetchRecommendations();
+      fetchRecommendations(viewMode);
     } catch (err) {
       console.error(err);
       setStatusType('error');
@@ -63,20 +84,30 @@ const Recommendations = () => {
     }
   };
 
-  const handleAction = async (id, status, customQty = null) => {
+  const handleAction = async (id, status, customQty = null, note = '') => {
     try {
       const payload = {
         status,
-        quantity: customQty ? parseInt(customQty) : null
+        quantity: customQty ? parseInt(customQty, 10) : null,
+        decisionNote: note.trim() || null
       };
       
       await api.post(`/api/recommendations/${id}/approve`, payload);
       setEditingId(null);
+      setDenyingId(null);
       setEditQty('');
-      fetchRecommendations();
-      alert(`Transfer recommendation successfully processed as: ${status}`);
+      setDecisionNote('');
+      setStatusType('success');
+      setStatusMessage(
+        status === 'REJECTED'
+          ? 'Request denied. No inventory was moved.'
+          : customQty
+            ? `Approved with modified quantity (${customQty} units) and scheduled in Reports.`
+            : 'Approved! Stock updated and transfer scheduled in Reports.'
+      );
+      fetchRecommendations(viewMode);
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to submit approval choice.');
+      alert(err.response?.data?.message || 'Failed to submit decision.');
     }
   };
 
@@ -85,24 +116,40 @@ const Recommendations = () => {
   };
 
   const startEdit = (rec) => {
+    setDenyingId(null);
     setEditingId(rec.id);
-    setEditQty(rec.quantity);
+    setEditQty(String(rec.quantity));
+    setDecisionNote('');
   };
+
+  const startDeny = (rec) => {
+    setEditingId(null);
+    setDenyingId(rec.id);
+    setDecisionNote('');
+  };
+
+  const manualCount = recommendations.filter(isManualRec).length;
+  const aiCount = recommendations.length - manualCount;
+  const visibleRecommendations = recommendations.filter((rec) => {
+    if (typeFilter === 'MANUAL') return isManualRec(rec);
+    if (typeFilter === 'AI') return !isManualRec(rec);
+    return true;
+  });
 
   return (
     <div className="space-y-6 pb-10">
       {/* Trigger Board */}
       <div className="glass-panel p-6 rounded-2xl flex flex-col space-y-4 md:space-y-0 md:flex-row md:items-center md:justify-between border-l-4 border-l-indigo-500">
         <div>
-          <h3 className="text-sm font-semibold text-slate-300">Run Cooperating Multi-Agent Optimization</h3>
+          <h3 className="text-sm font-semibold text-slate-300">Approvals &amp; Multi-Agent Optimization</h3>
           <p className="text-xs text-slate-400 mt-1">
-            Initiate cooperative agent negotiations (Demand, Capacity, Cost, and Review nodes) to resolve network deficits.
+            Approve or deny manual warehouse stock requests and AI-generated transfer proposals. Manual requests are preserved when re-running AI optimization.
           </p>
         </div>
         
         <div className="flex items-center space-x-4">
           {statusMessage && (
-            <span className={`text-xs font-semibold ${statusType === 'error' ? 'text-red-400' : 'text-indigo-400'}`}>{statusMessage}</span>
+            <span className={`text-xs font-semibold ${statusType === 'error' ? 'text-red-400' : 'text-emerald-400'}`}>{statusMessage}</span>
           )}
           <button
             onClick={handleOptimize}
@@ -124,41 +171,99 @@ const Recommendations = () => {
         </div>
       </div>
 
+      {/* Filters Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setTypeFilter('ALL')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${typeFilter === 'ALL' ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300' : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+          >
+            All ({recommendations.length})
+          </button>
+          <button
+            onClick={() => setTypeFilter('MANUAL')}
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${typeFilter === 'MANUAL' ? 'bg-cyan-600/20 border-cyan-500 text-cyan-300' : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+          >
+            <Send size={12} />
+            <span>Manual Requests ({manualCount})</span>
+          </button>
+          <button
+            onClick={() => setTypeFilter('AI')}
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${typeFilter === 'AI' ? 'bg-purple-600/20 border-purple-500 text-purple-300' : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+          >
+            <Brain size={12} />
+            <span>AI Proposals ({aiCount})</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setViewMode('PENDING')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${viewMode === 'PENDING' ? 'bg-amber-500/15 border-amber-500/50 text-amber-300' : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+          >
+            Pending Only
+          </button>
+          <button
+            onClick={() => setViewMode('ALL')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${viewMode === 'ALL' ? 'bg-slate-700/60 border-slate-500 text-slate-100' : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+          >
+            All History
+          </button>
+        </div>
+      </div>
+
       {/* Grid list recommendations */}
       <div className="space-y-4">
         {loading ? (
           <div className="glass-panel p-8 text-center text-slate-500">
-            Querying pending inventory transfer recommendations...
+            Querying inventory transfer requests and recommendations...
           </div>
-        ) : recommendations.length === 0 ? (
+        ) : visibleRecommendations.length === 0 ? (
           <div className="glass-panel p-8 text-center text-slate-500">
-            No pending transfer proposals awaiting approval. Click "Run Optimization" above to analyze the network.
+            {typeFilter === 'MANUAL'
+              ? 'No manual stock requests found. Open Inventory and click "Request" on any product row to request stock from another warehouse.'
+              : 'No matching transfer proposals found. Click "Run Optimization" above or request stock from the Inventory page.'}
           </div>
         ) : (
-          recommendations.map((rec) => {
+          visibleRecommendations.map((rec) => {
             const isExpanded = expandedId === rec.id;
             const isEditing = editingId === rec.id;
+            const isDenying = denyingId === rec.id;
+            const isPending = rec.status === 'PENDING';
 
-            // Parse reasoning logs
-            let logs = {};
-            try {
-              if (rec.reasoning) {
-                logs = JSON.parse(rec.reasoning);
-              }
-            } catch (e) {
-              console.warn('Reasoning format error', e);
-            }
+            // Parse metadata / agent reasoning logs
+            const logs = parseReasoning(rec.reasoning);
+            const manual = logs.requestType === 'MANUAL';
 
             const source = rec.sourceStoreName || rec.sourceWarehouseName;
             const destination = rec.destinationStoreName || rec.destinationWarehouseName;
 
+            let statusPill = 'bg-amber-500/10 text-amber-300 border-amber-500/30';
+            if (rec.status === 'APPROVED') statusPill = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
+            if (rec.status === 'MODIFIED') statusPill = 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30';
+            if (rec.status === 'REJECTED') statusPill = 'bg-red-500/10 text-red-400 border-red-500/30';
+
             return (
-              <div key={rec.id} className="glass-panel rounded-2xl overflow-hidden border border-slate-800/80 hover:border-slate-700/60 transition-all duration-200">
+              <div key={rec.id} className={`glass-panel rounded-2xl overflow-hidden border transition-all duration-200 ${manual ? 'border-cyan-500/40 hover:border-cyan-400/60' : 'border-slate-800/80 hover:border-slate-700/60'}`}>
                 {/* Main Card Summary */}
                 <div className="p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
                   {/* Left: Move Info */}
                   <div className="space-y-3 flex-1">
-                    <div className="flex items-center space-x-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {manual ? (
+                        <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold uppercase tracking-wider">
+                          <Send size={10} />
+                          <span>Manual Request</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-purple-300 text-[10px] font-bold uppercase tracking-wider">
+                          <Brain size={10} />
+                          <span>AI Proposal</span>
+                        </span>
+                      )}
+                      <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${statusPill}`}>
+                        {rec.status}
+                      </span>
                       <span className="font-mono font-bold text-indigo-400">{rec.productSku}</span>
                       <span className="text-slate-500">•</span>
                       <span className="font-semibold text-slate-200">{rec.productName}</span>
@@ -173,10 +278,30 @@ const Recommendations = () => {
                     <p className="text-xs text-slate-400 leading-relaxed font-medium">
                       {rec.businessReason}
                     </p>
+
+                    {(logs.requestedBy || logs.decidedBy) && (
+                      <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                        {logs.requestedBy && (
+                          <span className="inline-flex items-center space-x-1">
+                            <User size={11} className="text-cyan-400" />
+                            <span>Requested by: <b className="text-slate-200">{logs.requestedBy}</b></span>
+                          </span>
+                        )}
+                        {logs.decidedBy && (
+                          <span className="inline-flex items-center space-x-1">
+                            <User size={11} className={rec.status === 'REJECTED' ? 'text-red-400' : 'text-emerald-400'} />
+                            <span>
+                              {rec.status === 'REJECTED' ? 'Denied' : 'Approved'} by: <b className="text-slate-200">{logs.decidedBy}</b>
+                              {logs.decisionNote ? ` — "${logs.decisionNote}"` : ''}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Center: Financial and Time Metrics */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 bg-slate-950/40 p-4 rounded-xl border border-slate-900/60 lg:w-[480px]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 bg-slate-950/40 p-4 rounded-xl border border-slate-900/60 lg:w-[460px]">
                     <div>
                       <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider block">Quantity</span>
                       {isEditing ? (
@@ -198,7 +323,7 @@ const Recommendations = () => {
                         <Coins size={10} className="text-indigo-400" />
                         <span>Transfer Cost</span>
                       </span>
-                      <span className="text-xs font-semibold text-slate-300 block mt-1">₹{rec.transferCost}</span>
+                      <span className="text-xs font-semibold text-slate-300 block mt-1">₹{Number(rec.transferCost).toLocaleString('en-IN')}</span>
                     </div>
 
                     <div>
@@ -206,7 +331,7 @@ const Recommendations = () => {
                         <Scale size={10} className="text-emerald-400" />
                         <span>Holding Saved</span>
                       </span>
-                      <span className="text-xs font-semibold text-emerald-400 block mt-1">₹{rec.holdingCostSaved}</span>
+                      <span className="text-xs font-semibold text-emerald-400 block mt-1">₹{Number(rec.holdingCostSaved).toLocaleString('en-IN')}</span>
                     </div>
 
                     <div>
@@ -219,22 +344,58 @@ const Recommendations = () => {
                   </div>
 
                   {/* Right: Actions */}
-                  <div className="flex lg:flex-col sm:flex-row items-center gap-2 lg:w-40 justify-end">
-                    {isEditing ? (
-                      <div className="flex space-x-1 w-full justify-end">
-                        <button
-                          onClick={() => handleAction(rec.id, 'APPROVED', editQty)}
-                          className="p-2 bg-emerald-600 hover:bg-emerald-500 text-slate-100 rounded-lg text-xs font-semibold flex items-center space-x-1 transition-all"
-                        >
-                          <Check size={14} />
-                          <span>Apply</span>
-                        </button>
-                        <button
-                          onClick={() => setEditingId(null)}
-                          className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold transition-all"
-                        >
-                          Cancel
-                        </button>
+                  <div className="flex lg:flex-col sm:flex-row items-center gap-2 lg:w-44 justify-end">
+                    {!isPending ? (
+                      <span className="text-[11px] text-slate-500 italic">Decision recorded</span>
+                    ) : isEditing ? (
+                      <div className="w-full space-y-2">
+                        <input
+                          type="text"
+                          placeholder="Optional manager note..."
+                          value={decisionNote}
+                          onChange={(e) => setDecisionNote(e.target.value)}
+                          className="w-full px-2 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-[10px] text-slate-200 outline-none focus:border-indigo-500"
+                        />
+                        <div className="flex space-x-1 w-full justify-end">
+                          <button
+                            onClick={() => handleAction(rec.id, 'APPROVED', editQty, decisionNote)}
+                            className="flex-1 p-2 bg-emerald-600 hover:bg-emerald-500 text-slate-100 rounded-lg text-xs font-semibold flex items-center justify-center space-x-1 transition-all"
+                          >
+                            <Check size={14} />
+                            <span>Apply</span>
+                          </button>
+                          <button
+                            onClick={() => setEditingId(null)}
+                            className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold transition-all"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : isDenying ? (
+                      <div className="w-full space-y-2">
+                        <input
+                          type="text"
+                          placeholder="Reason for denying (optional)..."
+                          value={decisionNote}
+                          onChange={(e) => setDecisionNote(e.target.value)}
+                          className="w-full px-2 py-1.5 bg-slate-900 border border-red-500/40 rounded-lg text-[10px] text-slate-200 outline-none focus:border-red-500"
+                        />
+                        <div className="flex space-x-1 w-full justify-end">
+                          <button
+                            onClick={() => handleAction(rec.id, 'REJECTED', null, decisionNote)}
+                            className="flex-1 p-2 bg-red-600 hover:bg-red-500 text-slate-100 rounded-lg text-xs font-semibold flex items-center justify-center space-x-1 transition-all"
+                          >
+                            <X size={14} />
+                            <span>Confirm Deny</span>
+                          </button>
+                          <button
+                            onClick={() => setDenyingId(null)}
+                            className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold transition-all"
+                          >
+                            Cancel
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <>
@@ -246,11 +407,11 @@ const Recommendations = () => {
                           <span>Approve</span>
                         </button>
                         <button
-                          onClick={() => handleAction(rec.id, 'REJECTED')}
+                          onClick={() => startDeny(rec)}
                           className="w-full py-2 bg-red-500/10 border border-red-500/30 hover:bg-red-600 text-red-400 hover:text-slate-100 text-xs font-bold rounded-xl transition-all flex items-center justify-center space-x-1.5 active:scale-[0.98]"
                         >
                           <X size={14} />
-                          <span>Reject</span>
+                          <span>Deny</span>
                         </button>
                         <button
                           onClick={() => startEdit(rec)}
@@ -264,37 +425,51 @@ const Recommendations = () => {
                   </div>
                 </div>
 
-                {/* Agent Logs Toggle */}
+                {/* Metadata / Agent Logs Toggle */}
                 <div className="px-6 py-2 border-t border-slate-900/60 bg-slate-950/20 flex items-center justify-between text-[11px] text-slate-500 font-semibold">
-                  <span className="flex items-center space-x-1.5">
-                    <Percent size={12} className="text-indigo-400" />
-                    <span>Agent Recommendation Confidence Score: <b className="text-indigo-300">{(rec.confidenceScore * 100).toFixed(0)}%</b></span>
-                  </span>
+                  {manual ? (
+                    <span className="flex items-center space-x-1.5">
+                      <Send size={12} className="text-cyan-400" />
+                      <span>
+                        Source stock when requested: <b className="text-slate-300">{logs.sourceAvailableAtRequest ?? '—'}</b>
+                        {logs.note ? ` · Note: "${logs.note}"` : ''}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="flex items-center space-x-1.5">
+                      <Percent size={12} className="text-indigo-400" />
+                      <span>Agent Recommendation Confidence Score: <b className="text-indigo-300">{(rec.confidenceScore * 100).toFixed(0)}%</b></span>
+                    </span>
+                  )}
                   
-                  <button
-                    onClick={() => toggleLogs(rec.id)}
-                    className="flex items-center space-x-1 hover:text-slate-300 text-indigo-400 transition-all"
-                  >
-                    <MessageSquare size={12} />
-                    <span>{isExpanded ? "Hide Agent Explanations" : "Inspect Multi-Agent Negotiations"}</span>
-                    {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                  </button>
+                  {!manual && (
+                    <button
+                      onClick={() => toggleLogs(rec.id)}
+                      className="flex items-center space-x-1 hover:text-slate-300 text-indigo-400 transition-all"
+                    >
+                      <MessageSquare size={12} />
+                      <span>{isExpanded ? "Hide Agent Explanations" : "Inspect Multi-Agent Negotiations"}</span>
+                      {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                    </button>
+                  )}
                 </div>
 
                 {/* Expandable Agent Reasoning details */}
-                {isExpanded && (
+                {!manual && isExpanded && (
                   <div className="bg-slate-950 border-t border-slate-900 p-6 space-y-4 font-mono text-[10px] text-slate-400">
                     <h5 className="text-[11px] font-display font-bold text-slate-300 mb-2">LangGraph Negotiation Console Logs</h5>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {Object.entries(logs).map(([agent, text]) => {
-                        const friendlyAgentName = agent.replace('Agent', ' Agent').replace(/^[a-z]/, c => c.toUpperCase());
-                        return (
-                          <div key={agent} className="p-3 bg-slate-900/50 rounded-xl border border-slate-800 space-y-1.5">
-                            <span className="text-[9px] font-bold text-indigo-400 uppercase tracking-widest">{friendlyAgentName}</span>
-                            <p className="text-slate-400 leading-relaxed text-[10px]">{text}</p>
-                          </div>
-                        );
-                      })}
+                      {Object.entries(logs)
+                        .filter(([k]) => k.endsWith('Agent'))
+                        .map(([agent, text]) => {
+                          const friendlyAgentName = agent.replace('Agent', ' Agent').replace(/^[a-z]/, c => c.toUpperCase());
+                          return (
+                            <div key={agent} className="p-3 bg-slate-900/50 rounded-xl border border-slate-800 space-y-1.5">
+                              <span className="text-[9px] font-bold text-indigo-400 uppercase tracking-widest">{friendlyAgentName}</span>
+                              <p className="text-slate-400 leading-relaxed text-[10px]">{text}</p>
+                            </div>
+                          );
+                        })}
                     </div>
                   </div>
                 )}

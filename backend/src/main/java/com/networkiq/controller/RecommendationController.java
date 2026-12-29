@@ -2,12 +2,14 @@ package com.networkiq.controller;
 
 import com.networkiq.dto.RecommendationApprovalRequest;
 import com.networkiq.dto.RecommendationDto;
+import com.networkiq.dto.StockRequestDto;
 import com.networkiq.dto.TransferDto;
 import com.networkiq.service.RecommendationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -41,6 +43,17 @@ public class RecommendationController {
         log.info("REST request to fetch pending recommendations");
         List<RecommendationDto> recommendations = recommendationService.getPendingRecommendations();
         return ResponseEntity.ok(recommendations);
+    }
+
+    @PostMapping("/request")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PLANNER')")
+    @Operation(summary = "Submit a manual stock transfer request", description = "Requests stock of a product from another warehouse or store, awaiting approval or denial by a manager.")
+    public ResponseEntity<RecommendationDto> createStockRequest(@Valid @RequestBody StockRequestDto request,
+                                                                Principal principal) {
+        String username = principal.getName();
+        log.info("REST request by '{}' to request {} units of product {} ", username, request.getQuantity(), request.getProductId());
+        RecommendationDto created = recommendationService.createStockRequest(request, username);
+        return new ResponseEntity<>(created, HttpStatus.CREATED);
     }
 
     @PostMapping("/trigger")

@@ -1,8 +1,11 @@
 package com.networkiq.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.networkiq.config.InternalServiceClientFactory;
 import com.networkiq.dto.RecommendationApprovalRequest;
 import com.networkiq.dto.RecommendationDto;
+import com.networkiq.dto.StockRequestDto;
 import com.networkiq.dto.TransferDto;
 import com.networkiq.exception.BadRequestException;
 import com.networkiq.exception.ResourceNotFoundException;
@@ -15,8 +18,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -32,7 +37,9 @@ public class RecommendationServiceImpl implements RecommendationService {
     private final UserRepository userRepository;
     private final StoreRepository storeRepository;
     private final WarehouseRepository warehouseRepository;
+    private final ProductRepository productRepository;
     private final RestTemplate restTemplate;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Value("${agent.service.url:http://localhost:8000/optimize}")
     private String agentServiceUrl;
@@ -44,7 +51,8 @@ public class RecommendationServiceImpl implements RecommendationService {
                                      InventoryRepository inventoryRepository,
                                      UserRepository userRepository,
                                      StoreRepository storeRepository,
-                                     WarehouseRepository warehouseRepository) {
+                                     WarehouseRepository warehouseRepository,
+                                     ProductRepository productRepository) {
         this.recommendationRepository = recommendationRepository;
         this.transferRepository = transferRepository;
         this.transferHistoryRepository = transferHistoryRepository;
@@ -52,6 +60,7 @@ public class RecommendationServiceImpl implements RecommendationService {
         this.userRepository = userRepository;
         this.storeRepository = storeRepository;
         this.warehouseRepository = warehouseRepository;
+        this.productRepository = productRepository;
         this.restTemplate = InternalServiceClientFactory.create(5000, 25000);
     }
 
@@ -75,6 +84,110 @@ public class RecommendationServiceImpl implements RecommendationService {
 
     @Override
     @Transactional
+    public RecommendationDto createStockRequest(StockRequestDto request, String username) {
+        boolean hasSourceStore = request.getSourceStoreId() != null;
+        boolean hasSourceWarehouse = request.getSourceWarehouseId() != null;
+        if (hasSourceStore == hasSourceWarehouse) {
+            throw new BadRequestException("Select exactly one source location (either a Store or a Warehouse).");
+        }
+
+        boolean hasDestStore = request.getDestinationStoreId() != null;
+        boolean hasDestWarehouse = request.getDestinationWarehouseId() != null;
+        if (hasDestStore == hasDestWarehouse) {
+            throw new BadRequestException("Select exactly one destination location (either a Store or a Warehouse).");
+        }
+
+        if ((hasSourceStore && hasDestStore && request.getSourceStoreId().equals(request.getDestinationStoreId()))
+                || (hasSourceWarehouse && hasDestWarehouse && request.getSourceWarehouseId().equals(request.getDestinationWarehouseId()))) {
+            throw new BadRequestException("Source and destination cannot be the same location.");
+        }
+
+        Product product = productRepository.findById(request.getProductId())
+                .orElseThrow(() -> new ResourceNotFoundException("Product", "id", request.getProductId()));
+
+        Store sourceStore = hasSourceStore
+                ? storeRepository.findById(request.getSourceStoreId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Store", "id", request.getSourceStoreId()))
+                : null;
+        Warehouse sourceWarehouse = hasSourceWarehouse
+                ? warehouseRepository.findById(request.getSourceWarehouseId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Warehouse", "id", request.getSourceWarehouseId()))
+                : null;
+
+        Store destStore = hasDestStore
+                ? storeRepository.findById(request.getDestinationStoreId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Store", "id", request.getDestinationStoreId()))
+                : null;
+        Warehouse destWarehouse = hasDestWarehouse
+                ? warehouseRepository.findById(request.getDestinationWarehouseId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Warehouse", "id", request.getDestinationWarehouseId()))
+                : null;
+
+        Inventory sourceInventory = (sourceStore != null
+                ? inventoryRepository.findByStoreAndProduct(sourceStore, product)
+                : inventoryRepository.findByWarehouseAndProduct(sourceWarehouse, product))
+                .orElseThrow(() -> new BadRequestException("Selected source location does not stock SKU '" + product.getSku() + "'."));
+
+        if (sourceInventory.getStockQuantity() < request.getQuantity()) {
+            throw new BadRequestException("Insufficient stock at source location. Available: "
+                    + sourceInventory.getStockQuantity() + ", requested: " + request.getQuantity() + ".");
+        }
+
+        double lat1 = sourceStore != null ? sourceStore.getLatitude() : sourceWarehouse.getLatitude();
+        double lon1 = sourceStore != null ? sourceStore.getLongitude() : sourceWarehouse.getLongitude();
+        double lat2 = destStore != null ? destStore.getLatitude() : destWarehouse.getLatitude();
+        double lon2 = destStore != null ? destStore.getLongitude() : destWarehouse.getLongitude();
+
+        int qty = request.getQuantity();
+        double distance = calculateDistance(lat1, lon1, lat2, lon2);
+        double transferCost = distance * product.getWeight() * qty * 0.15;
+        double expectedProfit = (qty * product.getPrice() * 0.25) - transferCost;
+        double holdingCostSaved = qty * product.getHoldingCost() * 4.5;
+        double deliveryImprovement = Math.max(0.5, distance / 600.0);
+
+        String sourceName = sourceStore != null ? sourceStore.getName() : sourceWarehouse.getName();
+        String destName = destStore != null ? destStore.getName() : destWarehouse.getName();
+        String note = request.getNote() != null ? request.getNote().trim() : "";
+
+        String businessReason = String.format("Manual stock request by %s: move %d units of %s from %s to %s.%s",
+                username, qty, product.getName(), sourceName, destName, note.isEmpty() ? "" : " Reason: " + note);
+        if (businessReason.length() > 1000) {
+            businessReason = businessReason.substring(0, 997) + "...";
+        }
+
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("requestType", "MANUAL");
+        metadata.put("requestedBy", username);
+        metadata.put("requestedAt", Instant.now().toString());
+        metadata.put("note", note);
+        metadata.put("sourceAvailableAtRequest", sourceInventory.getStockQuantity());
+        metadata.put("sourceSafetyStock", sourceInventory.getSafetyStock());
+        String reasoningJson = toJsonSafe(metadata);
+
+        TransferRecommendation saved = recommendationRepository.save(TransferRecommendation.builder()
+                .sourceStore(sourceStore)
+                .sourceWarehouse(sourceWarehouse)
+                .destinationStore(destStore)
+                .destinationWarehouse(destWarehouse)
+                .product(product)
+                .quantity(qty)
+                .transferCost(Math.round(transferCost * 100.0) / 100.0)
+                .expectedProfit(Math.round(expectedProfit * 100.0) / 100.0)
+                .holdingCostSaved(Math.round(holdingCostSaved * 100.0) / 100.0)
+                .deliveryImprovement(Math.round(deliveryImprovement * 10.0) / 10.0)
+                .confidenceScore(1.0)
+                .status(RecommendationStatus.PENDING)
+                .businessReason(businessReason)
+                .reasoning(reasoningJson)
+                .build());
+
+        log.info("Manual stock request #{} created by '{}' for {} x {} ({} -> {})",
+                saved.getId(), username, qty, product.getSku(), sourceName, destName);
+        return convertToDto(saved);
+    }
+
+    @Override
+    @Transactional
     public TransferDto processApproval(Long id, RecommendationApprovalRequest request, String username) {
         log.info("Processing recommendation approval for ID: {}, requested status: {}, quantity: {}", id, request.getStatus(), request.getQuantity());
         TransferRecommendation rec = recommendationRepository.findById(id)
@@ -89,26 +202,33 @@ public class RecommendationServiceImpl implements RecommendationService {
 
         RecommendationStatus newStatus;
         try {
-            newStatus = RecommendationStatus.valueOf(request.getStatus().toUpperCase());
+            newStatus = RecommendationStatus.valueOf(request.getStatus().trim().toUpperCase());
         } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid status choice. Must be APPROVED or REJECTED");
+        }
+        if (newStatus != RecommendationStatus.APPROVED && newStatus != RecommendationStatus.REJECTED) {
             throw new BadRequestException("Invalid status choice. Must be APPROVED or REJECTED");
         }
 
         int finalQuantity = rec.getQuantity();
-        if (request.getQuantity() != null && request.getQuantity() > 0) {
+        if (newStatus == RecommendationStatus.APPROVED && request.getQuantity() != null && request.getQuantity() > 0) {
             if (request.getQuantity() > rec.getQuantity()) {
                 throw new BadRequestException("Modified transfer quantity cannot exceed recommended amount (" + rec.getQuantity() + ")");
             }
             finalQuantity = request.getQuantity();
-            newStatus = RecommendationStatus.MODIFIED;
+            if (finalQuantity != rec.getQuantity()) {
+                newStatus = RecommendationStatus.MODIFIED;
+            }
         }
 
+        String decisionNote = request.getDecisionNote() != null ? request.getDecisionNote().trim() : "";
         rec.setStatus(newStatus);
         rec.setQuantity(finalQuantity);
+        rec.setReasoning(appendDecisionMetadata(rec.getReasoning(), username, newStatus.name(), decisionNote));
         recommendationRepository.save(rec);
 
         if (newStatus == RecommendationStatus.REJECTED) {
-            log.info("Recommendation ID: {} was REJECTED by planner: {}", id, username);
+            log.info("Recommendation ID: {} was REJECTED by planner/manager: {}", id, username);
             return null;
         }
 
@@ -133,10 +253,12 @@ public class RecommendationServiceImpl implements RecommendationService {
         Transfer savedTransfer = transferRepository.save(transfer);
 
         // Log transaction history
+        String historyDesc = "Transfer approved and scheduled for quantity " + finalQuantity + " by " + username
+                + (decisionNote.isEmpty() ? "" : ". Note: " + decisionNote);
         transferHistoryRepository.save(TransferHistory.builder()
                 .transfer(savedTransfer)
                 .action("APPROVED")
-                .description("Transfer approved and scheduled for quantity " + finalQuantity + " by " + username)
+                .description(historyDesc)
                 .performedBy(user)
                 .build());
 
@@ -207,10 +329,13 @@ public class RecommendationServiceImpl implements RecommendationService {
 
     private void runHeuristicOptimization() {
         log.info("Running heuristic optimizer engine matching shortages with surplus stocks...");
-        // Clear previous pending recommendations to avoid duplicates
-        List<TransferRecommendation> existingPending = recommendationRepository.findByStatus(RecommendationStatus.PENDING);
-        if (!existingPending.isEmpty()) {
-            recommendationRepository.deleteAll(existingPending);
+        // Clear previous pending AI recommendations while preserving manual stock requests
+        List<TransferRecommendation> existingPendingAi = recommendationRepository.findByStatus(RecommendationStatus.PENDING)
+                .stream()
+                .filter(r -> !isManualRequest(r))
+                .collect(Collectors.toList());
+        if (!existingPendingAi.isEmpty()) {
+            recommendationRepository.deleteAll(existingPendingAi);
         }
 
         List<Inventory> allInventory = inventoryRepository.findAll();
@@ -280,6 +405,39 @@ public class RecommendationServiceImpl implements RecommendationService {
             }
         }
         log.info("Heuristic optimization simulation completed successfully.");
+    }
+
+    private boolean isManualRequest(TransferRecommendation rec) {
+        String reasoning = rec.getReasoning();
+        return reasoning != null && reasoning.contains("\"requestType\"") && reasoning.contains("\"MANUAL\"");
+    }
+
+    private String toJsonSafe(Map<String, Object> data) {
+        try {
+            return objectMapper.writeValueAsString(data);
+        } catch (Exception ex) {
+            log.warn("Could not serialize recommendation metadata: {}", ex.getMessage());
+            return "{}";
+        }
+    }
+
+    private String appendDecisionMetadata(String existingJson, String decidedBy, String decision, String decisionNote) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        if (existingJson != null && !existingJson.isBlank()) {
+            try {
+                map.putAll(objectMapper.readValue(existingJson, new TypeReference<Map<String, Object>>() {}));
+            } catch (Exception ex) {
+                log.debug("Existing reasoning JSON could not be parsed; preserving raw text");
+                map.put("summary", existingJson);
+            }
+        }
+        map.put("decidedBy", decidedBy);
+        map.put("decision", decision);
+        map.put("decidedAt", Instant.now().toString());
+        if (!decisionNote.isEmpty()) {
+            map.put("decisionNote", decisionNote);
+        }
+        return toJsonSafe(map);
     }
 
     private double calculateDistance(double lat1, double lon1, double lat2, double lon2) {

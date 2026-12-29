@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { 
   Plus, 
   Search, 
@@ -9,11 +10,13 @@ import {
   Tag, 
   AlertCircle,
   X,
-  Check
+  Check,
+  Send
 } from 'lucide-react';
 import api from '../api';
 
 const Inventory = () => {
+  const navigate = useNavigate();
   const [inventoryList, setInventoryList] = useState([]);
   const [loading, setLoading] = useState(true);
   
@@ -26,7 +29,18 @@ const Inventory = () => {
   // Modals state
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showRequestModal, setShowRequestModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
+
+  // Manual stock request modal state
+  const [requestSources, setRequestSources] = useState([]);
+  const [loadingSources, setLoadingSources] = useState(false);
+  const [selectedSourceInvId, setSelectedSourceInvId] = useState('');
+  const [requestQty, setRequestQty] = useState('');
+  const [requestNote, setRequestNote] = useState('');
+  const [submittingRequest, setSubmittingRequest] = useState(false);
+  const [requestError, setRequestError] = useState('');
+  const [requestSuccess, setRequestSuccess] = useState('');
 
   // Form states
   const [locationType, setLocationType] = useState('warehouse');
@@ -184,6 +198,87 @@ const Inventory = () => {
     }
   };
 
+  const handleOpenRequest = async (item) => {
+    setSelectedItem(item);
+    setRequestSources([]);
+    setSelectedSourceInvId('');
+    setRequestQty(item.shortage > 0 ? String(item.shortage) : '');
+    setRequestNote('');
+    setRequestError('');
+    setRequestSuccess('');
+    setShowRequestModal(true);
+    setLoadingSources(true);
+
+    try {
+      const res = await api.get(`/api/inventory/sku/${encodeURIComponent(item.productSku)}`);
+      const others = (res.data || [])
+        .filter((inv) => inv.id !== item.id)
+        .sort((a, b) => {
+          const aWh = a.warehouseId ? 0 : 1;
+          const bWh = b.warehouseId ? 0 : 1;
+          if (aWh !== bWh) return aWh - bWh;
+          return b.stockQuantity - a.stockQuantity;
+        });
+      setRequestSources(others);
+      const firstAvailable = others.find((inv) => inv.stockQuantity > 0);
+      if (firstAvailable) {
+        setSelectedSourceInvId(String(firstAvailable.id));
+        const defaultQty = item.shortage > 0
+          ? Math.min(item.shortage, firstAvailable.stockQuantity)
+          : Math.min(10, firstAvailable.stockQuantity);
+        setRequestQty(String(Math.max(1, defaultQty)));
+      }
+    } catch (err) {
+      setRequestError(err.response?.data?.message || 'Failed to load other warehouses stocking this SKU.');
+    } finally {
+      setLoadingSources(false);
+    }
+  };
+
+  const selectedSource = requestSources.find((s) => String(s.id) === String(selectedSourceInvId));
+
+  const handleSubmitRequest = async (e) => {
+    e.preventDefault();
+    if (!selectedSource) {
+      setRequestError('Please select a source warehouse or store.');
+      return;
+    }
+    const qty = parseInt(requestQty, 10);
+    if (!qty || qty < 1) {
+      setRequestError('Requested quantity must be at least 1.');
+      return;
+    }
+    if (qty > selectedSource.stockQuantity) {
+      setRequestError(`Only ${selectedSource.stockQuantity} units are available at ${selectedSource.warehouseName || selectedSource.storeName}.`);
+      return;
+    }
+
+    setSubmittingRequest(true);
+    setRequestError('');
+    setRequestSuccess('');
+
+    try {
+      const payload = {
+        sourceStoreId: selectedSource.storeId || null,
+        sourceWarehouseId: selectedSource.warehouseId || null,
+        destinationStoreId: selectedItem.storeId || null,
+        destinationWarehouseId: selectedItem.warehouseId || null,
+        productId: selectedItem.productId,
+        quantity: qty,
+        note: requestNote.trim() || null
+      };
+      await api.post('/api/recommendations/request', payload);
+      setRequestSuccess(
+        `Request sent for ${qty} units of ${selectedItem.productSku} from ${selectedSource.warehouseName || selectedSource.storeName}. Awaiting manager approval.`
+      );
+      setRequestNote('');
+    } catch (err) {
+      setRequestError(err.response?.data?.message || 'Failed to submit stock request.');
+    } finally {
+      setSubmittingRequest(false);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-10">
       {/* Search and Action Bar */}
@@ -326,9 +421,18 @@ const Inventory = () => {
                         ₹{item.inventoryValue.toLocaleString('en-IN')}
                       </td>
                       <td className="p-4">
-                        <div className="flex items-center justify-center space-x-2">
+                        <div className="flex items-center justify-center space-x-1.5">
+                          <button
+                            onClick={() => handleOpenRequest(item)}
+                            title="Request stock from another warehouse or store"
+                            className="flex items-center space-x-1 px-2 py-1 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 rounded-lg text-cyan-300 text-[10px] font-semibold transition-all"
+                          >
+                            <Send size={11} />
+                            <span>Request</span>
+                          </button>
                           <button
                             onClick={() => handleOpenEdit(item)}
+                            title="Edit stock"
                             className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 transition-all"
                           >
                             <Edit2 size={13} />
@@ -336,6 +440,7 @@ const Inventory = () => {
                           {isAdmin && (
                             <button
                               onClick={() => handleDelete(item.id)}
+                              title="Delete mapping"
                               className="p-1.5 hover:bg-red-500/10 rounded text-slate-400 hover:text-red-400 transition-all"
                             >
                               <Trash2 size={13} />
@@ -459,6 +564,152 @@ const Inventory = () => {
                 Create Stock Mapping
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Stock Request Modal */}
+      {showRequestModal && selectedItem && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="w-full max-w-md glass-panel p-6 rounded-2xl glow-border-indigo">
+            <div className="flex justify-between items-center mb-5">
+              <div>
+                <h3 className="text-base font-display font-bold text-slate-200">Request Stock Transfer</h3>
+                <p className="text-[10px] text-cyan-400 font-mono mt-0.5">
+                  {selectedItem.productSku} - {selectedItem.productName}
+                </p>
+              </div>
+              <button onClick={() => setShowRequestModal(false)} className="p-1 hover:bg-slate-800 rounded-lg text-slate-400">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="mb-4 p-3 bg-slate-950/50 border border-slate-800 rounded-xl text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Destination:</span>
+                <span className="text-slate-200 font-semibold">{selectedItem.storeName || selectedItem.warehouseName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Current / Safety Stock:</span>
+                <span className="text-slate-300 font-mono">
+                  {selectedItem.stockQuantity} / {selectedItem.safetyStock}
+                  {selectedItem.shortage > 0 && (
+                    <span className="text-red-400 ml-1.5">(-{selectedItem.shortage} short)</span>
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {requestError && (
+              <div className="mb-4 flex items-start space-x-2 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-400">
+                <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
+                <span>{requestError}</span>
+              </div>
+            )}
+
+            {requestSuccess ? (
+              <div className="space-y-4">
+                <div className="flex items-start space-x-2 p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-xs text-emerald-400">
+                  <Check size={16} className="flex-shrink-0 mt-0.5" />
+                  <span>{requestSuccess}</span>
+                </div>
+                <div className="flex space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => { setShowRequestModal(false); navigate('/recommendations'); }}
+                    className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-slate-100 font-bold rounded-xl text-xs transition-all"
+                  >
+                    View Pending Approvals
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRequestModal(false)}
+                    className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl text-xs transition-all"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : loadingSources ? (
+              <div className="p-6 text-center text-xs text-slate-400">Finding warehouses and stores with stock...</div>
+            ) : requestSources.length === 0 ? (
+              <div className="p-5 text-center text-xs text-slate-400 bg-slate-950/40 rounded-xl border border-slate-800">
+                No other warehouses or stores currently stock {selectedItem.productSku}.
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitRequest} className="space-y-4">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                    Request From (Source Warehouse / Store)
+                  </label>
+                  <select
+                    required
+                    value={selectedSourceInvId}
+                    onChange={(e) => {
+                      setSelectedSourceInvId(e.target.value);
+                      setRequestError('');
+                    }}
+                    className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 text-xs outline-none focus:border-cyan-500"
+                  >
+                    <option value="">-- Choose Source Location --</option>
+                    {requestSources.map((src) => {
+                      const label = src.warehouseName || src.storeName;
+                      const type = src.warehouseId ? 'Warehouse' : 'Store';
+                      const surplus = Math.max(0, src.stockQuantity - src.safetyStock);
+                      return (
+                        <option key={src.id} value={src.id} disabled={src.stockQuantity <= 0}>
+                          [{type}] {label} — {src.stockQuantity} in stock ({surplus} above safety)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2 font-mono">
+                    Quantity to Request
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max={selectedSource ? selectedSource.stockQuantity : undefined}
+                    value={requestQty}
+                    onChange={(e) => setRequestQty(e.target.value)}
+                    placeholder="Enter quantity"
+                    className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 text-xs outline-none focus:border-cyan-500"
+                  />
+                  {selectedSource && parseInt(requestQty, 10) > Math.max(0, selectedSource.stockQuantity - selectedSource.safetyStock) && parseInt(requestQty, 10) <= selectedSource.stockQuantity && (
+                    <p className="text-[10px] text-amber-400 mt-1.5">
+                      Heads up: this dips below {selectedSource.warehouseName || selectedSource.storeName}&apos;s safety stock ({selectedSource.safetyStock}). The manager can adjust quantity on approval.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                    Reason / Note (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={requestNote}
+                    onChange={(e) => setRequestNote(e.target.value)}
+                    placeholder="e.g. Urgent replenishment needed for weekend demand"
+                    className="w-full p-2.5 bg-slate-950/60 border border-slate-800 rounded-xl text-slate-200 text-xs outline-none focus:border-cyan-500 resize-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingRequest || !selectedSource}
+                  className="w-full flex items-center justify-center space-x-2 py-2.5 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 disabled:opacity-50 text-slate-100 font-bold rounded-xl text-xs transition-all active:scale-[0.98]"
+                >
+                  <Send size={13} />
+                  <span>{submittingRequest ? 'Sending Request...' : 'Send Stock Request'}</span>
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}

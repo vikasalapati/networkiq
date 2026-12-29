@@ -493,8 +493,12 @@ def load_state_from_db() -> Dict[str, Any]:
 def save_recommendations_to_db(recommendations: List[Dict[str, Any]]):
     engine = get_engine()
     
-    # 1. Clear previous PENDING recommendations to avoid overlapping options
-    clear_query = "DELETE FROM recommendations WHERE status = 'PENDING'"
+    # 1. Clear previous PENDING AI recommendations while preserving manual stock requests
+    clear_query = """
+        DELETE FROM recommendations
+        WHERE status = 'PENDING'
+          AND (reasoning IS NULL OR reasoning NOT LIKE '%"requestType"%')
+    """
     
     insert_query = """
         INSERT INTO recommendations (
